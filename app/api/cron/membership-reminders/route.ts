@@ -47,6 +47,7 @@ function isAuthorized(request: NextRequest): boolean {
 
 /**
  * Daily: branded reminders for memberships expiring in 7, 3, or 1 day(s).
+ * Also runs Islamic/Christian occasion + CRM birthday greetings (idempotent).
  */
 export async function GET(request: NextRequest) {
   if (!isAuthorized(request)) {
@@ -54,6 +55,16 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    let greetings: Awaited<
+      ReturnType<typeof import('@/lib/member-greetings').runMemberGreetingsForToday>
+    > | null = null
+    try {
+      const { runMemberGreetingsForToday } = await import('@/lib/member-greetings')
+      greetings = await runMemberGreetingsForToday()
+    } catch (err) {
+      console.error('[cron/membership-reminders] member greetings:', err)
+    }
+
     const db = getAdminDb()
     const now = new Date()
     const windowEnd = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000)
@@ -120,6 +131,7 @@ export async function GET(request: NextRequest) {
       scanned: snap.size,
       sent,
       skipped,
+      greetings,
     })
   } catch (error) {
     console.error('[cron/membership-reminders]', error)
