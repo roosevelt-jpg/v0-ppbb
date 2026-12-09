@@ -5,13 +5,12 @@ import Link from 'next/link'
 import { collection, onSnapshot, query, where } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { format } from 'date-fns'
-import { getEventBannerURL, getEventLocationLabel, isMapsOrWebUrl } from '@/lib/event-utils'
-import { mediaUrl } from '@/lib/media-url'
+import { getEventLocationLabel, isMapsOrWebUrl } from '@/lib/event-utils'
 import {
-  subscribeToHomepage,
-  DEFAULT_HOMEPAGE,
-  type HomepageConfig,
-} from '@/lib/homepage-config'
+  DEFAULT_WEEKLY_DISTRIBUTION,
+  subscribeToWeeklyDistribution,
+  type WeeklyDistributionConfig,
+} from '@/lib/weekly-distribution-config'
 
 function toEventDate(value: unknown): Date | null {
   if (!value) return null
@@ -33,7 +32,6 @@ type ListedEvent = {
   title: string
   date: Date
   location: string
-  bannerURL: string
   score: number
 }
 
@@ -45,17 +43,15 @@ function distributionScore(data: Record<string, unknown>): number {
   return score
 }
 
-const SLIDE_MS = 5500
-
 export function HomeWeeklyDistribution() {
   const [event, setEvent] = useState<ListedEvent | null>(null)
   const [ready, setReady] = useState(false)
-  const [homepage, setHomepage] = useState<HomepageConfig>(DEFAULT_HOMEPAGE)
+  const [bannerConfig, setBannerConfig] = useState<WeeklyDistributionConfig>(
+    DEFAULT_WEEKLY_DISTRIBUTION
+  )
   const [slide, setSlide] = useState(0)
 
-  useEffect(() => {
-    return subscribeToHomepage(setHomepage)
-  }, [])
+  useEffect(() => subscribeToWeeklyDistribution(setBannerConfig), [])
 
   useEffect(() => {
     const eventsQuery = query(collection(db, 'events'), where('status', '==', 'published'))
@@ -79,13 +75,11 @@ export function HomeWeeklyDistribution() {
               .filter((part) => part && !isMapsOrWebUrl(part))
               .join(', ')
             const location = labeled !== 'Location TBA' ? labeled : area
-            const banner = getEventBannerURL(data)
             return {
               id: docSnap.id,
               title: String(data.title || 'Weekly distribution'),
               date,
               location,
-              bannerURL: banner ? mediaUrl(banner) : '',
               score: distributionScore(data),
             }
           })
@@ -98,29 +92,21 @@ export function HomeWeeklyDistribution() {
     )
   }, [])
 
-  const bgImages = React.useMemo(() => {
-    const urls: string[] = []
-    if (event?.bannerURL) urls.push(event.bannerURL)
-    for (const img of homepage.hero.images || []) {
-      const url = typeof img.imageURL === 'string' ? mediaUrl(img.imageURL) : ''
-      if (url && !urls.includes(url)) urls.push(url)
-    }
-    return urls
-  }, [event?.bannerURL, homepage.hero.images])
-
+  const bgImages = bannerConfig.bannerImages.map((img) => img.imageURL).filter(Boolean)
   const bgKey = bgImages.join('|')
+  const slideMs = Math.max(2, bannerConfig.speedSeconds) * 1000
 
   useEffect(() => {
     setSlide(0)
   }, [bgKey])
 
   useEffect(() => {
-    if (bgImages.length < 2) return
+    if (!bannerConfig.autoplay || bgImages.length < 2) return
     const timer = window.setInterval(() => {
       setSlide((i) => (i + 1) % bgImages.length)
-    }, SLIDE_MS)
+    }, slideMs)
     return () => window.clearInterval(timer)
-  }, [bgImages.length])
+  }, [bannerConfig.autoplay, bgImages.length, slideMs])
 
   const registerHref = event
     ? `/dashboard/events?intent=register&eventId=${event.id}`
@@ -135,7 +121,7 @@ export function HomeWeeklyDistribution() {
         {bgImages.length > 0 ? (
           bgImages.map((src, i) => (
             <div
-              key={src}
+              key={`${src}-${i}`}
               className="absolute inset-0 transition-opacity duration-1000 ease-out"
               style={{
                 opacity: i === slide ? 1 : 0,

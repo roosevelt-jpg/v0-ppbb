@@ -7,6 +7,7 @@ const ALLOWED_SECTIONS = new Set([
   'globalSettings',
   'fonts',
   'homepage',
+  'weeklyDistribution',
   'about',
   'events',
   'marketplace',
