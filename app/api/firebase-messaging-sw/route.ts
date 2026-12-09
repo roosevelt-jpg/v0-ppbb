@@ -88,6 +88,13 @@ self.addEventListener('fetch', function (event) {
   if (!request || request.method !== 'GET') return;
   var url = request.url || '';
   if (url.indexOf('http') !== 0) return;
+  // Same-origin only. Re-fetching cross-origin media (YouTube thumbs, CDNs)
+  // through the SW returns empty/opaque failures and breaks homepage cards.
+  try {
+    if (new URL(url).origin !== self.location.origin) return;
+  } catch (e) {
+    return;
+  }
   event.respondWith(
     fetch(request).catch(function () {
       return new Response('', { status: 504, statusText: 'offline' });

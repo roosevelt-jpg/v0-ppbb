@@ -9,10 +9,29 @@ type ContentProtectionProps = {
   showNotice?: boolean
 }
 
+function isExternalCdn(url: string): boolean {
+  try {
+    const host = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'https://www.passive-blessings.com')
+      .hostname
+      .toLowerCase()
+    return (
+      host === 'i.ytimg.com' ||
+      host === 'img.youtube.com' ||
+      host.endsWith('.ytimg.com') ||
+      host.endsWith('.googleusercontent.com') ||
+      host.endsWith('.ggpht.com')
+    )
+  } catch {
+    return false
+  }
+}
+
 function rewriteSrc(el: HTMLImageElement | HTMLVideoElement | HTMLSourceElement) {
   const current = el.getAttribute('src') || ''
   if (!current || current.startsWith('data:') || current.startsWith('blob:')) return
   if (current.startsWith('/api/media')) return
+  // Leave YouTube / Google CDN thumbs alone — media rewrite/proxy is for Firebase storage only.
+  if (isExternalCdn(current)) return
   if (!el.dataset.pbOrig) el.dataset.pbOrig = current
   const next = resolvePublicMediaUrl(el.dataset.pbOrig)
   if (!next || next === current || el.dataset.pbRewritten === next) return
@@ -22,9 +41,12 @@ function rewriteSrc(el: HTMLImageElement | HTMLVideoElement | HTMLSourceElement)
 
 function attachProxyFallback(el: HTMLImageElement | HTMLVideoElement) {
   if (el.dataset.pbErr) return
+  const current = el.getAttribute('src') || ''
+  if (isExternalCdn(current)) return
   el.dataset.pbErr = '1'
   el.addEventListener('error', () => {
     const orig = el.dataset.pbOrig || el.getAttribute('src') || ''
+    if (isExternalCdn(orig)) return
     const proxy = toMediaProxyUrl(orig)
     if (proxy && el.getAttribute('src') !== proxy) el.setAttribute('src', proxy)
   })

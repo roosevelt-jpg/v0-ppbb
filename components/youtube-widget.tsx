@@ -14,7 +14,16 @@ interface YouTubeWidgetProps {
   marqueeSpeed?: number
 }
 
+function youtubeThumb(videoId: string, quality: 'hqdefault' | 'mqdefault' | 'sddefault' = 'hqdefault') {
+  return `https://i.ytimg.com/vi/${videoId}/${quality}.jpg`
+}
+
 function VideoCard({ video }: { video: YouTubeVideo }) {
+  const thumb =
+    video.thumbnailUrl && /^https?:\/\//i.test(video.thumbnailUrl)
+      ? video.thumbnailUrl
+      : youtubeThumb(video.videoId)
+
   return (
     <a
       href={`https://www.youtube.com/watch?v=${video.videoId}`}
@@ -25,9 +34,24 @@ function VideoCard({ video }: { video: YouTubeVideo }) {
       <div className="relative overflow-hidden bg-black aspect-video">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={video.thumbnailUrl}
+          src={thumb}
           alt={video.title}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          decoding="async"
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          onError={(e) => {
+            const img = e.currentTarget
+            const step = Number(img.dataset.thumbStep || '0')
+            const fallbacks = [
+              youtubeThumb(video.videoId, 'hqdefault'),
+              youtubeThumb(video.videoId, 'mqdefault'),
+              youtubeThumb(video.videoId, 'sddefault'),
+            ]
+            if (step >= fallbacks.length) return
+            img.dataset.thumbStep = String(step + 1)
+            img.src = fallbacks[step]
+          }}
         />
         <div className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/40 transition-colors">
           <div className="bg-red-600 rounded-full p-2.5 scale-90 group-hover:scale-100 transition-transform">
