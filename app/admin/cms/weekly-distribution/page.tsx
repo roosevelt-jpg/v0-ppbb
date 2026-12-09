@@ -58,7 +58,7 @@ export default function AdminWeeklyDistributionCmsPage() {
       const added: DistributionBannerImage[] = []
       for (const file of Array.from(files)) {
         const url = await uploadImageToFirebase(file, 'homepage/weekly-distribution', {
-          preset: 'hero',
+          preset: 'distributionBanner',
         })
         added.push({
           id: `dist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -124,8 +124,8 @@ export default function AdminWeeklyDistributionCmsPage() {
           <div>
             <h2 className="text-lg font-semibold text-neutral-900">Sliding background images</h2>
             <p className="text-sm text-neutral-600 mt-1">
-              Upload only onsite Thursday distribution photos (vests, packing, meal lines). Do not mix in
-              general homepage / event-party images.
+              Upload only onsite Thursday distribution photos (vests, packing, meal lines). Any size is
+              fine — each photo is auto-cropped to a wide banner and fills the homepage strip.
             </p>
           </div>
 
@@ -159,7 +159,7 @@ export default function AdminWeeklyDistributionCmsPage() {
                   <img
                     src={img.imageURL}
                     alt=""
-                    className="w-28 h-20 object-cover rounded-md bg-neutral-200 shrink-0"
+                    className="w-36 h-[3.75rem] object-cover object-center rounded-md bg-neutral-200 shrink-0"
                   />
                   <div className="flex-1 min-w-0 space-y-2">
                     <p className="text-xs text-neutral-500 truncate">{img.imageURL}</p>

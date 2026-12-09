@@ -18,8 +18,36 @@ export type WeeklyDistributionConfig = {
   autoplay: boolean
 }
 
+/** Onsite Thursday distribution scenes already on Firebase (vests / packing / meal lines). */
+const SEED_DISTRIBUTION_IMAGES: DistributionBannerImage[] = [
+  {
+    id: 'dist-seed-packing',
+    imageURL:
+      'https://storage.googleapis.com/passiveblessings-cc0ef.firebasestorage.app/homepage/hero/1783803576736-b0c0535e-25b9-4765-a05f-2e2d66fa6bf4.webp',
+    caption: 'Packing line',
+  },
+  {
+    id: 'dist-seed-handshake',
+    imageURL:
+      'https://storage.googleapis.com/passiveblessings-cc0ef.firebasestorage.app/homepage/hero/1783500641991-cbf2187c-de6d-494e-b9ac-7ad25d05ac3d.webp',
+    caption: 'Onsite distribution',
+  },
+  {
+    id: 'dist-seed-volunteers',
+    imageURL:
+      'https://storage.googleapis.com/passiveblessings-cc0ef.firebasestorage.app/homepage/hero/1783803150602-ca7dfd9d-0a10-43ba-a416-81dc64d7a14e.webp',
+    caption: 'Volunteer team',
+  },
+  {
+    id: 'dist-seed-meals',
+    imageURL:
+      'https://storage.googleapis.com/passiveblessings-cc0ef.firebasestorage.app/homepage/hero/1783802477721-2bf2dad2-9c41-464b-b328-e424d3a44750.webp',
+    caption: 'Meal distribution',
+  },
+]
+
 export const DEFAULT_WEEKLY_DISTRIBUTION: WeeklyDistributionConfig = {
-  bannerImages: [],
+  bannerImages: SEED_DISTRIBUTION_IMAGES,
   speedSeconds: 5,
   autoplay: true,
 }
@@ -55,7 +83,8 @@ export function normalizeWeeklyDistributionConfig(
       : DEFAULT_WEEKLY_DISTRIBUTION.speedSeconds
 
   return {
-    bannerImages,
+    // Empty CMS doc → keep seed onsite slides until admin uploads their own
+    bannerImages: bannerImages.length > 0 ? bannerImages : DEFAULT_WEEKLY_DISTRIBUTION.bannerImages,
     speedSeconds: speed,
     autoplay: data.autoplay !== false,
   }

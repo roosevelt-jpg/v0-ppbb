@@ -116,19 +116,18 @@ export function HomeWeeklyDistribution() {
     : '/login?returnUrl=%2Fdashboard%2Fevents'
 
   return (
-    <section className="relative w-full min-h-[min(72vw,28rem)] sm:min-h-[22rem] overflow-hidden text-white">
+    <section className="relative w-full overflow-hidden text-white aspect-[5/4] min-h-[18rem] max-h-[28rem] sm:aspect-[2.4/1] sm:min-h-[20rem] sm:max-h-[26rem] flex items-center">
       <div className="absolute inset-0 bg-[#111111]" aria-hidden>
         {bgImages.length > 0 ? (
           bgImages.map((src, i) => (
-            <div
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
               key={`${src}-${i}`}
-              className="absolute inset-0 transition-opacity duration-1000 ease-out"
-              style={{
-                opacity: i === slide ? 1 : 0,
-                backgroundImage: `url(${src})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }}
+              src={src}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-1000 ease-out"
+              style={{ opacity: i === slide ? 1 : 0 }}
+              decoding="async"
             />
           ))
         ) : null}
@@ -141,7 +140,7 @@ export function HomeWeeklyDistribution() {
         />
       </div>
 
-      <div className="relative z-10 max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+      <div className="relative z-10 w-full max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/80">
           Weekly distribution
         </p>

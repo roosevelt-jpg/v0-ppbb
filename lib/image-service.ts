@@ -134,6 +134,8 @@ export const CMS_IMAGE_PRESETS = {
   eventBanner: { maxDimension: 1600, maxBytes: 450_000, aspectRatio: 16 / 9 },
   /** Wide advertising / promo banners — landscape ~3:1, auto-resized */
   banner: { maxDimension: 1920, maxBytes: 450_000, aspectRatio: 3 / 1 },
+  /** Thursday distribution homepage strip — wide cover-crop so any upload fills the banner */
+  distributionBanner: { maxDimension: 1920, maxBytes: 650_000, aspectRatio: 2.4 / 1 },
   /** About Story founder headshot — portrait 3:4 center-crop */
   founder: { maxDimension: 1200, maxBytes: 500_000, aspectRatio: 3 / 4 },
   /** Partner / logo thumbnails (flexible max) */
