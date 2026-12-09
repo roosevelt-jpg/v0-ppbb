@@ -10,7 +10,7 @@ import { SiteThemeApplier } from '@/components/site-theme-applier'
 import { SessionIdleTimeout } from '@/components/session-idle-timeout'
 import { PwaProvider } from '@/components/pwa-provider'
 import { SiteTranslator } from '@/components/site-translator'
-import { NewsletterPopup } from '@/components/newsletter-popup'
+import { CommunityEngagementPopup } from '@/components/community-engagement-popup'
 import { RequiredContactGate } from '@/components/required-contact-gate'
 import { setGoogTransCookie } from '@/lib/site-translate'
 import {
@@ -76,7 +76,7 @@ export function Providers({ children }: ProvidersProps) {
           <SessionIdleTimeout />
           <PwaProvider />
           <SiteTranslator />
-          <NewsletterPopup />
+          <CommunityEngagementPopup />
           <RequiredContactGate />
           {children}
         </NextIntlClientProvider>
