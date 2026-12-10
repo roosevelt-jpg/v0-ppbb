@@ -194,6 +194,15 @@ export function CommunityEngagementPopup() {
     setStatus('saving')
     setError('')
     try {
+      // Ask for push so next Wednesday's reminder can reach them.
+      if (answer !== 'yes' && user?.id) {
+        try {
+          const { requestAndRegisterFCM } = await import('@/lib/fcm-client')
+          await requestAndRegisterFCM(user.id)
+        } catch {
+          /* permission may be denied — still finish the flow */
+        }
+      }
       await fetch('/api/community/feedback', {
         method: 'POST',
         headers: await authHeaders(),
@@ -346,7 +355,8 @@ export function CommunityEngagementPopup() {
     <Shell title="Thursday distribution is tomorrow" eyebrow="Wednesday reminder" onClose={close}>
       <p className="text-sm text-neutral-700 mt-2 leading-relaxed">
         Every Thursday night our community feeds people for the sake of Allah. Have you registered for
-        this week&apos;s distribution?
+        this week&apos;s distribution? Turn on Allow Push Notifications so we can remind you every
+        Wednesday.
       </p>
       {status === 'done' ? (
         <div className="mt-4 space-y-3">
@@ -386,7 +396,7 @@ export function CommunityEngagementPopup() {
             onClick={() => void submitWednesday('no')}
             className="w-full min-h-[44px] rounded-lg border border-neutral-300 text-neutral-900 font-semibold disabled:opacity-60"
           >
-            Not yet — remind me to join
+            Not yet — allow push & remind me
           </button>
           <button
             type="button"
