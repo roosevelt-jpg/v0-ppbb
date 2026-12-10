@@ -191,8 +191,18 @@ export function MembershipSubscriptionOverview({
     Boolean(subscription?.cancelAtPeriodEnd) ||
     String(subscription?.status || '') === 'cancel_at_period_end'
 
+  const stripeBillingId =
+    String(subscription?.stripeSubscriptionId || '') ||
+    String(profile?.stripeSubscriptionId || '')
+  const hasStripeBilling = Boolean(
+    stripeBillingId || String(profile?.stripeCustomerId || '').trim()
+  )
   const hasBillableSub =
-    Boolean(subscription) || Boolean(String(profile?.stripeSubscriptionId || '').trim())
+    Boolean(subscription) ||
+    Boolean(String(profile?.stripeSubscriptionId || '').trim()) ||
+    Boolean(String(profile?.stripeCustomerId || '').trim())
+  // Promo Firestore rows used to hide Stop renewal even when Stripe was still billing.
+  const canStopRenewal = hasBillableSub && (!isPromoSub || hasStripeBilling)
 
   const handleResumeRenewal = async () => {
     setResuming(true)
@@ -223,15 +233,18 @@ export function MembershipSubscriptionOverview({
   }
 
   const handleCancelRenewal = async () => {
-    const stripeSubId =
-      String(subscription?.stripeSubscriptionId || '') ||
-      String(profile?.stripeSubscriptionId || '')
-    const subDocId = String(subscription?.id || '') || stripeSubId
-    if (!subDocId && !stripeSubId) {
+    const subDocId = String(subscription?.id || '') || stripeBillingId
+    if (!subDocId && !stripeBillingId && !hasStripeBilling) {
       alert('No active subscription found to stop renewal.')
       return
     }
-    if (!confirm('Stop automatic renewal? You keep access until the current period ends.')) return
+    if (
+      !confirm(
+        'Stop automatic renewal? You keep access until the current period ends, and your card will not be charged again (including after any discounted months).'
+      )
+    ) {
+      return
+    }
     setCancelling(true)
     try {
       const { auth } = await import('@/lib/firebase')
@@ -245,14 +258,16 @@ export function MembershipSubscriptionOverview({
         },
         body: JSON.stringify({
           subscriptionId: subDocId || null,
-          stripeSubscriptionId: stripeSubId || null,
+          stripeSubscriptionId: stripeBillingId || null,
           stopRenewalOnly: true,
         }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || json.error) throw new Error(json.error || 'Cancel failed')
       setCancelDone(true)
-      alert('Renewal cancelled. You retain access until the end of the paid period.')
+      alert(
+        'Renewal cancelled. You retain access until the end of the current period, and no further charges will be taken.'
+      )
       if (typeof window !== 'undefined') window.location.reload()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Could not stop renewal')
@@ -263,7 +278,10 @@ export function MembershipSubscriptionOverview({
 
   if (!user) return null
 
-  if (!MEMBERSHIP_PAYMENTS_ENABLED) {
+  // Paid checkout is paused platform-wide, but early trial/promo Stripe
+  // subscriptions can still auto-debit. Always expose Stop renewal when a
+  // Stripe customer/sub is on file so cancelled members can stop charges.
+  if (!MEMBERSHIP_PAYMENTS_ENABLED && !hasStripeBilling) {
     return (
       <Card className={`p-5 border border-[#e4e1da] bg-white space-y-2 ${className}`}>
         <div className="flex items-start gap-3">
@@ -353,7 +371,7 @@ export function MembershipSubscriptionOverview({
             </div>
           </div>
           <div className="flex flex-col sm:flex-row gap-2 shrink-0">
-            {renewalStopped && !isLifetime && !isPromoSub ? (
+            {renewalStopped && !isLifetime && MEMBERSHIP_PAYMENTS_ENABLED && !isPromoSub ? (
               <button
                 type="button"
                 disabled={resuming}
@@ -363,20 +381,22 @@ export function MembershipSubscriptionOverview({
                 {resuming ? 'Turning renewal on…' : 'Join again'}
               </button>
             ) : null}
-            <Link
-              href={manageHref}
-              className="inline-flex items-center justify-center min-h-[44px] px-4 border border-neutral-300 rounded-lg text-sm font-semibold text-neutral-900 bg-white hover:bg-neutral-50"
-            >
-              Change plan
-            </Link>
+            {MEMBERSHIP_PAYMENTS_ENABLED ? (
+              <Link
+                href={manageHref}
+                className="inline-flex items-center justify-center min-h-[44px] px-4 border border-neutral-300 rounded-lg text-sm font-semibold text-neutral-900 bg-white hover:bg-neutral-50"
+              >
+                Change plan
+              </Link>
+            ) : null}
             <button
               type="button"
-              disabled={cancelling || !hasBillableSub || renewalStopped || isLifetime || isPromoSub}
+              disabled={cancelling || !canStopRenewal || renewalStopped || isLifetime}
               onClick={() => void handleCancelRenewal()}
               className="pb-outline-btn min-h-[44px] px-4 border border-neutral-300 text-neutral-900 bg-neutral-100 rounded-lg text-sm font-semibold hover:bg-neutral-200 disabled:opacity-100 disabled:bg-neutral-200 disabled:text-neutral-800"
             >
-              {isLifetime || isPromoSub
-                ? 'Promo access'
+              {isLifetime
+                ? 'Lifetime access'
                 : cancelling
                   ? 'Stopping…'
                   : renewalStopped

@@ -193,8 +193,14 @@ export async function attachInvoiceCardForAutoDebit(
   }
 
   if (subscriptionId.startsWith('sub_')) {
+    const current = await stripe.subscriptions.retrieve(subscriptionId)
+    // Never clear a pending cancel — Stripe can drop cancel_at_period_end when
+    // the subscription is updated with only default_payment_method.
+    if (current.status === 'canceled' || current.status === 'incomplete_expired') return
     await stripe.subscriptions.update(subscriptionId, {
       default_payment_method: paymentMethodId,
+      cancel_at_period_end: Boolean(current.cancel_at_period_end),
+      proration_behavior: 'none',
     })
   }
 }

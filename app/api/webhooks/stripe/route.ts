@@ -258,8 +258,15 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        if (subscription.metadata?.type === 'membership' && planId && isActiveNow) {
+        if (
+          subscription.metadata?.type === 'membership' &&
+          planId &&
+          isActiveNow &&
+          !Boolean(subscription.cancel_at_period_end)
+        ) {
           // First activation OR plan change while already active (upgrade/downgrade).
+          // Never run this while cancel_at_period_end is set — it forces
+          // membershipAutoRenew / cancelAtPeriodEnd back on.
           const planChanged =
             (planId && planId !== prevPlanId) || (planId && userPlanId && planId !== userPlanId)
           if (!wasActiveBefore || planChanged) {
@@ -343,10 +350,20 @@ export async function POST(req: NextRequest) {
         const subscriptionId = invoiceSubscriptionId(invoice)
 
         if (subscriptionId) {
+          let cancelAtPeriodEnd = false
+          let subscriptionCanceled = false
           try {
             const { getStripeClient } = await import('@/lib/get-stripe-client')
             const stripe = await getStripeClient()
-            await attachInvoiceCardForAutoDebit(stripe, invoice, subscriptionId)
+            const liveSub = await stripe.subscriptions.retrieve(subscriptionId)
+            cancelAtPeriodEnd = Boolean(liveSub.cancel_at_period_end)
+            subscriptionCanceled =
+              liveSub.status === 'canceled' || liveSub.status === 'incomplete_expired'
+            // Still save the card for access-period billing history, but never
+            // clear a pending cancel when updating default_payment_method.
+            if (!subscriptionCanceled) {
+              await attachInvoiceCardForAutoDebit(stripe, invoice, subscriptionId)
+            }
           } catch (pmErr) {
             console.error('[v0] Could not save card for auto-debit:', pmErr)
           }
@@ -374,11 +391,15 @@ export async function POST(req: NextRequest) {
             .set(chargeData)
 
           if (periodEndSec) {
-            await db.collection('subscriptions').doc(subscriptionId).update({
-              nextBillingDate: Timestamp.fromDate(new Date(periodEndSec * 1000)),
-              paymentStatus: 'succeeded',
-              updatedAt: Timestamp.now(),
-            })
+            await db.collection('subscriptions').doc(subscriptionId).set(
+              {
+                nextBillingDate: Timestamp.fromDate(new Date(periodEndSec * 1000)),
+                paymentStatus: 'succeeded',
+                cancelAtPeriodEnd,
+                updatedAt: Timestamp.now(),
+              },
+              { merge: true }
+            )
           }
 
           const customerEmail =
@@ -387,20 +408,18 @@ export async function POST(req: NextRequest) {
             const { resolveUserIdForSubscription } = await import('@/lib/member-notifications')
             const userId = await resolveUserIdForSubscription({ subscriptionId, email: customerEmail })
 
-            // Push the user doc's membershipRenewDate forward on every
-            // successful charge — completeMembershipPayment only ever sets
-            // it once, at checkout completion. Without this, membership-
-            // expire would downgrade every paying Stripe subscriber (trial
-            // or not) the moment their *first* billing period ends, even
-            // though they're still actively paying every cycle.
+            // Push renew date forward on successful charges — but never turn
+            // renewal back on after the member stopped it. That was re-arming
+            // Stripe billing for cancelled trial / promo accounts.
+            const autoRenew = !cancelAtPeriodEnd && !subscriptionCanceled
             if (userId && periodEndSec) {
               await db.collection('users').doc(userId).set(
                 {
-                  membershipStatus: 'active',
+                  membershipStatus: subscriptionCanceled ? 'cancelled' : 'active',
                   membershipRenewDate: new Date(periodEndSec * 1000).toISOString(),
                   membershipExpiredAt: FieldValue.delete(),
                   stripeSubscriptionId: subscriptionId,
-                  membershipAutoRenew: true,
+                  membershipAutoRenew: autoRenew,
                   updatedAt: Timestamp.now(),
                 },
                 { merge: true }
@@ -409,7 +428,11 @@ export async function POST(req: NextRequest) {
 
             // Renewal emails for recurring cycles (first payment already covered by checkout activation)
             const billingReason = String(invoice.billing_reason || '')
-            if (userId && (billingReason === 'subscription_cycle' || billingReason === 'subscription_update')) {
+            if (
+              userId &&
+              autoRenew &&
+              (billingReason === 'subscription_cycle' || billingReason === 'subscription_update')
+            ) {
               const { notifyMembershipRenewed } = await import('@/lib/member-notifications')
               notifyMembershipRenewed({
                 userId,
