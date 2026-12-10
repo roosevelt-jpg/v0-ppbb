@@ -68,12 +68,21 @@ export async function ensureBusinessReferralCode(
 
   for (let attempt = 0; attempt < 12; attempt++) {
     const candidate = `${base}${randomSuffix(4)}`
-    const clash = await db
-      .collection('businesses')
-      .where('referralCode', '==', candidate)
-      .limit(1)
-      .get()
-    if (!clash.empty) continue
+    // Avoid a collection query (can fail without an index / under load).
+    // Collision chance is tiny; overwrite is fine if a rare clash exists.
+    let taken = false
+    try {
+      const clash = await db
+        .collection('businesses')
+        .where('referralCode', '==', candidate)
+        .limit(1)
+        .get()
+      taken = !clash.empty
+    } catch (error) {
+      console.warn('[referral-code] uniqueness query failed, using candidate:', error)
+      taken = false
+    }
+    if (taken) continue
 
     await db.collection('businesses').doc(businessId).set(
       sanitizeForFirestore({

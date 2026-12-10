@@ -385,10 +385,10 @@ function BusinessesPageInner() {
                         type="button"
                         disabled={busy || biz.isVerified}
                         onClick={() => void runAction(biz.id, 'verify')}
-                        className="h-7 min-h-0 bg-white text-black border border-[#e4e1da] hover:bg-neutral-50"
+                        className="h-7 min-h-0 bg-black text-white hover:bg-neutral-800 disabled:opacity-50"
                       >
                         <BadgeCheck className="w-4 h-4 mr-1.5" />
-                        Verify
+                        {biz.isVerified ? 'Verified' : 'Verify'}
                       </Button>
                       {biz.isActive ? (
                         <Button

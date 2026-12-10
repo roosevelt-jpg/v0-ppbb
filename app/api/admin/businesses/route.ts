@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import type { Firestore } from 'firebase-admin/firestore'
-import { getAdminDb } from '@/lib/firebase-admin'
+import { getAdminDb, FirebaseAdminConfigError } from '@/lib/firebase-admin'
 import { sanitizeForFirestore } from '@/lib/firestore-utils'
 import { ensureBusinessReferralCode } from '@/lib/referral-code-server'
 import { auditAdminApiAction, tryResolveAdminUid } from '@/lib/audit-api-helper'
@@ -274,9 +274,51 @@ export async function PUT(request: NextRequest) {
   }
 }
 
+function safeMapBusiness(id: string, data: Record<string, unknown> | undefined) {
+  try {
+    return mapBusinessDoc(id, data || {})
+  } catch (error) {
+    console.warn('[admin/businesses] mapBusinessDoc failed:', error)
+    return {
+      id,
+      name: asString(data?.name) || asString(data?.businessName) || 'Business',
+      businessName: asString(data?.name) || asString(data?.businessName) || 'Business',
+      isApproved: data?.isApproved === true,
+      isActive: data?.isActive !== false,
+      isVerified: data?.isVerified === true,
+      status: asString(data?.status) || 'pending_review',
+    }
+  }
+}
+
+function actionErrorMessage(error: unknown): string {
+  if (error instanceof FirebaseAdminConfigError) {
+    return 'Server Firebase Admin credentials are missing or invalid. Check EC2 env and restart.'
+  }
+  if (error instanceof Error && error.message) {
+    const msg = error.message.slice(0, 240)
+    // Surface actionable Firestore / index hints; keep the rest readable.
+    if (/FAILED_PRECONDITION|requires an index|INVALID_ARGUMENT|PERMISSION_DENIED/i.test(msg)) {
+      return msg
+    }
+    return `Failed to update business: ${msg}`
+  }
+  return 'Failed to update business'
+}
+
 export async function PATCH(request: NextRequest) {
   try {
-    const adminUid = await tryResolveAdminUid(request)
+    let adminUid: string | null = null
+    try {
+      adminUid = await tryResolveAdminUid(request)
+    } catch (error) {
+      if (error instanceof FirebaseAdminConfigError) throw error
+      console.warn('[admin/businesses] admin uid resolve failed:', error)
+    }
+    if (!adminUid) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+    }
+
     const body = await request.json()
     const { id, action } = body as { id?: string; action?: BusinessAction }
 
@@ -296,6 +338,8 @@ export async function PATCH(request: NextRequest) {
     const businessName =
       asString(existing.name) || asString(existing.businessName) || 'Business'
     const now = new Date()
+    const ownerId =
+      asString(existing.ownerId) || asString(existing.userId) || id
 
     if (action === 'delete') {
       const related = await deactivateRelatedListings(db, id)
@@ -339,7 +383,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({
         success: true,
         message: 'Referral contribution percent updated',
-        data: mapBusinessDoc(updated.id, updated.data() as Record<string, unknown>),
+        data: safeMapBusiness(updated.id, updated.data() as Record<string, unknown>),
       })
     }
 
@@ -402,21 +446,45 @@ export async function PATCH(request: NextRequest) {
 
     await ref.set(sanitizeForFirestore(patch), { merge: true })
 
-    // Part 13C step 1 — generate unique referral code on approval if missing
+    // Keep the linked user profile in sync so member/business dashboards see approval.
+    if (action === 'approve' || action === 'suspend' || action === 'verify') {
+      try {
+        const userPatch: Record<string, unknown> = { updatedAt: now }
+        if (action === 'approve') {
+          userPatch.businessStatus = 'approved'
+          userPatch.businessApproved = true
+          userPatch.isApproved = true
+        } else if (action === 'suspend') {
+          userPatch.businessStatus = 'suspended'
+          userPatch.businessApproved = false
+          userPatch.isActive = false
+        } else if (action === 'verify') {
+          userPatch.businessVerified = true
+        }
+        await db.collection('users').doc(ownerId).set(sanitizeForFirestore(userPatch), {
+          merge: true,
+        })
+      } catch (error) {
+        console.warn('[admin/businesses] owner profile sync failed:', error)
+      }
+    }
+
+    // Referral code is best-effort — never block approval if generation fails.
     if (action === 'approve') {
-      const name =
-        asString(existing.name) || asString(existing.businessName) || 'Business'
-      await ensureBusinessReferralCode(
-        db,
-        id,
-        name,
-        asString(existing.referralCode) || null
-      )
+      try {
+        await ensureBusinessReferralCode(
+          db,
+          id,
+          businessName,
+          asString(existing.referralCode) || null
+        )
+      } catch (error) {
+        console.warn('[admin/businesses] referral code ensure failed:', error)
+      }
     }
 
     const updated = await ref.get()
     const updatedData = (updated.data() || {}) as Record<string, unknown>
-    const ownerId = asString(updatedData.ownerId) || asString(updatedData.userId) || id
     const bizEmail = asString(updatedData.email) || asString(updatedData.contactEmail)
     const site = (
       process.env.NEXT_PUBLIC_SITE_URL ||
@@ -455,7 +523,7 @@ export async function PATCH(request: NextRequest) {
             headline: copy.headline,
             bodyHtml: paragraphs('Assalamu alaikum,', copy.body),
             cta: { label: 'Open business dashboard', url: `${site}/business/dashboard` },
-          })
+          }).catch((err) => console.warn('[admin/businesses] email failed:', err))
         } else {
           sendBrandedEmailToUserSafe({
             userId: ownerId,
@@ -475,13 +543,30 @@ export async function PATCH(request: NextRequest) {
       businessName,
     })
 
+    const successVerb =
+      action === 'approve'
+        ? 'approved'
+        : action === 'verify'
+          ? 'verified'
+          : action === 'suspend'
+            ? 'suspended'
+            : action === 'feature'
+              ? 'featured'
+              : action === 'unfeature'
+                ? 'unfeatured'
+                : action === 'mark_sponsor'
+                  ? 'marked as sponsor'
+                  : action === 'unmark_sponsor'
+                    ? 'unmarked as sponsor'
+                    : `${action}d`
+
     return NextResponse.json({
       success: true,
-      message: `Business ${action}d`,
-      data: mapBusinessDoc(updated.id, updated.data() as Record<string, unknown>),
+      message: `Business ${successVerb}`,
+      data: safeMapBusiness(updated.id, updatedData),
     })
   } catch (error) {
     console.error('[v0] Business action error:', error)
-    return NextResponse.json({ success: false, error: 'Failed to update business' }, { status: 500 })
+    return NextResponse.json({ success: false, error: actionErrorMessage(error) }, { status: 500 })
   }
 }
