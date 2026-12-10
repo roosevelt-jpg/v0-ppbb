@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/card'
 import { AdminUserProfileSummary } from '@/components/admin-user-profile-summary'
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/lib/admin-design-system'
 import { useAdminAudit } from '@/lib/use-admin-audit'
+import { sanitizeForFirestore } from '@/lib/firestore-utils'
 
 export default function VolunteerDetailPage() {
   const audit = useAdminAudit()
@@ -74,7 +75,29 @@ export default function VolunteerDetailPage() {
     setError('')
     setSuccess('')
     try {
-      await updateDoc(doc(db, 'users', volunteerId), formData)
+      const hours = Number(formData.volunteerHours ?? formData.volunteeredHours ?? 0)
+      const locationValue =
+        typeof formData.location === 'string'
+          ? formData.location
+          : formData.location && typeof formData.location === 'object'
+            ? formData.location
+            : formData.location
+              ? String(formData.location)
+              : ''
+      await updateDoc(
+        doc(db, 'users', volunteerId),
+        sanitizeForFirestore({
+          firstName: formData.firstName || '',
+          lastName: formData.lastName || '',
+          email: formData.email || '',
+          phone: formData.phone || '',
+          bio: formData.bio || '',
+          location: locationValue,
+          volunteeredHours: Number.isFinite(hours) ? hours : 0,
+          volunteerHours: Number.isFinite(hours) ? hours : 0,
+          updatedAt: new Date(),
+        })
+      )
       audit({
         actionType: 'update',
         action: `Updated volunteer: ${volunteerId}`,
@@ -86,7 +109,7 @@ export default function VolunteerDetailPage() {
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
       console.error('[v0] Error updating volunteer:', err)
-      setError('Failed to update volunteer')
+      setError(err instanceof Error ? err.message : 'Failed to update volunteer')
     } finally {
       setSaving(false)
     }

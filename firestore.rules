@@ -475,27 +475,37 @@ service cloud.firestore {
     function isLiveListingStatus(status) {
       return status in ['open', 'published', 'active'];
     }
+    // Previously approved listings that owners may reopen without admin
+    function isReopenableListingStatus(status) {
+      return status in ['closed', 'paused', 'inactive', 'archived', 'filled'];
+    }
     function businessCreatePendingOnly() {
       return isAuth()
         && isBusiness(request.auth.uid)
         && request.resource.data.businessId == request.auth.uid
         && request.resource.data.status == 'pending_approval';
     }
-    // Owner may edit but cannot self-publish (change status into a live value)
+    // Owner may edit but cannot self-publish from pending/draft/rejected.
+    // Reopening a previously approved closed listing is allowed.
     function businessOwnerUpdateNoSelfPublish() {
       return isAuth()
         && resource.data.businessId == request.auth.uid
         && (
           !('status' in request.resource.data.diff(resource.data).affectedKeys())
           || !isLiveListingStatus(request.resource.data.status)
+          || isReopenableListingStatus(resource.data.status)
         );
+    }
+    function businessOwnerDelete() {
+      return isAuth() && resource.data.businessId == request.auth.uid;
     }
 
     // Marketplace offers (directory sales / discounts) — public read; owner/admin write
     match /offers/{offerId} {
       allow read: if true;
       allow create: if isAdmin() || businessCreatePendingOnly();
-      allow update, delete: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow update: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow delete: if isAdmin() || businessOwnerDelete();
 
       match /purchases/{purchaseId} {
         allow read: if isAdmin()
@@ -509,7 +519,8 @@ service cloud.firestore {
     match /jobs/{jobId} {
       allow read: if true;
       allow create: if isAdmin() || businessCreatePendingOnly();
-      allow update, delete: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow update: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow delete: if isAdmin() || businessOwnerDelete();
 
       match /applications/{applicationId} {
         allow read: if isAuth() && (
@@ -541,20 +552,23 @@ service cloud.firestore {
     match /businessOffers/{offerId} {
       allow read: if true;
       allow create: if isAdmin() || businessCreatePendingOnly();
-      allow update, delete: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow update: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow delete: if isAdmin() || businessOwnerDelete();
     }
 
     // Legacy business portal opportunities/jobs — public read for directory
     match /businessOpportunities/{opportunityId} {
       allow read: if true;
       allow create: if isAdmin() || businessCreatePendingOnly();
-      allow update, delete: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow update: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow delete: if isAdmin() || businessOwnerDelete();
     }
 
     match /discounts/{discountId} {
       allow read: if true;
       allow create: if isAdmin() || businessCreatePendingOnly();
-      allow update, delete: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow update: if isAdmin() || businessOwnerUpdateNoSelfPublish();
+      allow delete: if isAdmin() || businessOwnerDelete();
     }
 
     match /vendorApplications/{applicationId} {
@@ -778,7 +792,13 @@ service cloud.firestore {
     match /aiMatches/{matchId} {
       allow read: if isAdmin()
         || (isAuth() && resource.data.volunteerId == request.auth.uid);
-      allow create, update, delete: if isAdmin();
+      // Volunteers may only mark their own match as viewed; admins manage the rest
+      allow update: if isAdmin()
+        || (isAuth()
+          && resource.data.volunteerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewed'])
+          && request.resource.data.viewed == true);
+      allow create, delete: if isAdmin();
     }
 
     // Volunteer leaderboard aggregates (admin + public read for rankings)

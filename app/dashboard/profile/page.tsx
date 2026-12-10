@@ -89,11 +89,20 @@ export default function ProfileEditPage() {
         return
       }
 
-      const { id: _id, ...rest } = formData
+      // Allowlist only — never round-trip role / permissions / nested system fields.
       await updateDoc(
         doc(db, 'users', authUser.id),
         sanitizeForFirestore({
-          ...rest,
+          firstName: formData.firstName,
+          lastName: formData.lastName,
+          phone: formData.phone,
+          whatsappNumber: formData.whatsappNumber || formData.phone,
+          bio: formData.bio,
+          profession: formData.profession,
+          employer: formData.employer,
+          skills: formData.skills,
+          location: formData.location,
+          volunteerAvailability: formData.volunteerAvailability,
           updatedAt: new Date(),
         })
       )

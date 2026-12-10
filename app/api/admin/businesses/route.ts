@@ -201,7 +201,13 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    const ownerIds = [...new Set(businesses.map((b) => b.ownerId).filter(Boolean))]
+    const ownerIds = [
+      ...new Set(
+        businesses
+          .map((b) => b.ownerId)
+          .filter((id): id is string => typeof id === 'string' && Boolean(id) && !id.includes('/'))
+      ),
+    ]
     if (ownerIds.length > 0) {
       const ownerSnaps = await db.getAll(
         ...ownerIds.map((id) => db.collection('users').doc(id))

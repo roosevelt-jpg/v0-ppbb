@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     const events = await Promise.all(
       registrations.map(async (reg: {
         id: string
-        eventId: string
+        eventId?: string
         status?: string
         paymentStatus?: string
         ticketTypeId?: string
@@ -45,13 +45,24 @@ export async function GET(request: NextRequest) {
         qrToken?: string | null
       }) => {
         if (reg.status === 'cancelled' || reg.status === 'rejected') return null
-        const eventDoc = await db.collection('events').doc(reg.eventId).get()
-        if (eventDoc.exists) {
+        const eventId = typeof reg.eventId === 'string' ? reg.eventId.trim() : ''
+        // Skip bad/legacy rows so one bad registration cannot blank the whole list.
+        if (!eventId || eventId.includes('/')) return null
+        try {
+          const eventDoc = await db.collection('events').doc(eventId).get()
+          if (!eventDoc.exists) return null
+          const data = eventDoc.data() || {}
           return {
             id: eventDoc.id,
-            ...eventDoc.data(),
-            startDate: eventDoc.data()?.startDate?.toDate?.() || eventDoc.data()?.startDate,
-            endDate: eventDoc.data()?.endDate?.toDate?.() || eventDoc.data()?.endDate,
+            ...data,
+            startDate:
+              typeof (data as { startDate?: { toDate?: () => Date } }).startDate?.toDate === 'function'
+                ? (data as { startDate: { toDate: () => Date } }).startDate.toDate()
+                : (data as { startDate?: unknown }).startDate,
+            endDate:
+              typeof (data as { endDate?: { toDate?: () => Date } }).endDate?.toDate === 'function'
+                ? (data as { endDate: { toDate: () => Date } }).endDate.toDate()
+                : (data as { endDate?: unknown }).endDate,
             registrationId: reg.id,
             registrationStatus: reg.status || 'confirmed',
             paymentStatus: reg.paymentStatus || null,
@@ -62,8 +73,10 @@ export async function GET(request: NextRequest) {
             checkInCode: reg.checkInCode || null,
             qrToken: reg.qrToken || null,
           }
+        } catch (err) {
+          console.warn('[user/events] skip registration', reg.id, err)
+          return null
         }
-        return null
       })
     )
 

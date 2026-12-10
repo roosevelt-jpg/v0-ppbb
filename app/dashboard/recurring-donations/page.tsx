@@ -44,13 +44,22 @@ export default function RecurringDonationsPage() {
     return () => unsubscribe()
   }, [authLoading, firebaseUser])
 
+  const authHeaders = async () => {
+    const token = await firebaseUser?.getIdToken()
+    if (!token) throw new Error('Please sign in again to manage this donation.')
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    }
+  }
+
   const handlePauseSubscription = async (subscriptionId: string) => {
     if (!confirm('Pause this recurring donation?')) return
     setActionError(null)
     try {
       const response = await fetch('/api/subscriptions/pause', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({ subscriptionId }),
       })
       if (!response.ok) {
@@ -68,7 +77,7 @@ export default function RecurringDonationsPage() {
     try {
       const response = await fetch('/api/subscriptions/resume', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({ subscriptionId }),
       })
       if (!response.ok) {
@@ -87,8 +96,8 @@ export default function RecurringDonationsPage() {
     try {
       const response = await fetch('/api/subscriptions/cancel', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscriptionId }),
+        headers: await authHeaders(),
+        body: JSON.stringify({ subscriptionId, stopRenewalOnly: false }),
       })
       if (!response.ok) {
         const json = await response.json().catch(() => ({}))

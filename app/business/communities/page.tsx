@@ -15,8 +15,7 @@ import {
 import { Community } from '@/lib/community-types'
 import { genderRestrictionBadgeClass, genderRestrictionLabel, isPendingApproval } from '@/lib/community-governance'
 import { Plus, Trash2, Edit2 } from 'lucide-react'
-import { db } from '@/lib/firebase'
-import { deleteDoc, doc } from 'firebase/firestore'
+import { auth } from '@/lib/firebase'
 
 type Tab = 'mine' | 'joined' | 'explore'
 
@@ -75,10 +74,23 @@ export default function BusinessCommunitiesPage() {
   const handleDelete = async (communityId: string) => {
     if (!confirm('Delete this community?')) return
     try {
-      await deleteDoc(doc(db, 'communities', communityId))
+      const token = await auth.currentUser?.getIdToken()
+      if (!token) {
+        alert('Please sign in again to delete this community.')
+        return
+      }
+      const res = await fetch(`/api/communities?id=${encodeURIComponent(communityId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to delete community')
+      }
+      setCommunities((prev) => prev.filter((c) => c.id !== communityId))
     } catch (error) {
       console.error('[v0] Error deleting community:', error)
-      alert('Failed to delete community')
+      alert(error instanceof Error ? error.message : 'Failed to delete community')
     }
   }
 

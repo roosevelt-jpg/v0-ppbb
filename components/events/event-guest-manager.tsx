@@ -66,22 +66,44 @@ export function EventGuestManager({
   const [addEmail, setAddEmail] = React.useState('')
   const [addName, setAddName] = React.useState('')
   const [message, setMessage] = React.useState<string | null>(null)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
 
   const load = React.useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
+      if (!auth.currentUser) {
+        setGuests([])
+        setLoadError('Sign in to load guests.')
+        return
+      }
       const qs = filter !== 'all' ? `?status=${filter}` : ''
       const json = await authFetch(`/api/events/${eventId}/guests${qs}`)
-      if (json.success) setGuests(json.data || [])
+      if (json.success) {
+        setGuests(json.data || [])
+      } else {
+        setGuests([])
+        setLoadError(json.error || 'Could not load guests.')
+      }
     } catch (e) {
       console.error(e)
+      setGuests([])
+      setLoadError(e instanceof Error ? e.message : 'Could not load guests.')
     } finally {
       setLoading(false)
     }
   }, [eventId, filter])
 
   React.useEffect(() => {
-    load()
+    const unsub = auth.onAuthStateChanged((user) => {
+      if (user) load()
+      else {
+        setGuests([])
+        setLoading(false)
+        setLoadError('Sign in to load guests.')
+      }
+    })
+    return () => unsub()
   }, [load])
 
   const runAction = async (action: string, registrationId?: string) => {
@@ -166,6 +188,11 @@ export function EventGuestManager({
             event has “Require host approval” turned on. Otherwise guests are confirmed immediately
             with a QR check-in code (no approval email).
           </p>
+          {loadError ? (
+            <p className="mt-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+              {loadError}
+            </p>
+          ) : null}
           <div className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700 space-y-1.5">
             <p className="font-semibold text-neutral-900">How QR / check-in works</p>
             <ol className="list-decimal pl-4 space-y-1">

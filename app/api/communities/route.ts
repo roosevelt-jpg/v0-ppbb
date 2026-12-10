@@ -170,12 +170,36 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
+    const authHeader = request.headers.get('authorization') || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null
+    if (!token) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+    }
+    const uid = await verifyIdToken(token)
+    if (!uid) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+    }
+
     const db = getAdminDb()
     const searchParams = request.nextUrl.searchParams
     const id = searchParams.get('id')
 
     if (!id) {
       return NextResponse.json({ success: false, error: 'Community ID required' }, { status: 400 })
+    }
+
+    const snap = await db.collection('communities').doc(id).get()
+    if (!snap.exists) {
+      return NextResponse.json({ success: false, error: 'Community not found' }, { status: 404 })
+    }
+    const data = snap.data() || {}
+    const ownerId = String(data.createdBy || data.ownerId || data.userId || '')
+    const admin = await isAdminUser(uid)
+    if (!admin && ownerId !== uid) {
+      return NextResponse.json(
+        { success: false, error: 'Only the community owner or an admin can delete this community' },
+        { status: 403 }
+      )
     }
 
     await db.collection('communities').doc(id).delete()

@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { doc, getDoc, updateDoc } from 'firebase/firestore'
+import { doc, getDoc } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { ArrowLeft, Building, CheckCircle, AlertCircle, Mail, Phone, MapPin } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { BUTTON_PRIMARY, BUTTON_BACK } from '@/lib/admin-design-system'
 import { useAdminAudit } from '@/lib/use-admin-audit'
+import { adminApiFetch } from '@/lib/admin-api-client'
 
 export default function BusinessDetailPage() {
   const audit = useAdminAudit()
@@ -59,7 +60,27 @@ export default function BusinessDetailPage() {
     setError('')
     setSuccess('')
     try {
-      await updateDoc(doc(db, 'businesses', businessId), formData)
+      const payload = {
+        id: businessId,
+        name: formData.name || formData.businessName || '',
+        businessName: formData.name || formData.businessName || '',
+        description: formData.description || '',
+        email: formData.email || '',
+        phone: formData.phone || '',
+        address: formData.address || formData.location || '',
+        location: formData.address || formData.location || '',
+        industry: formData.industry || formData.category || '',
+        category: formData.industry || formData.category || '',
+        website: formData.website || '',
+        employees: formData.employees || '',
+        foundedYear: formData.foundedYear || '',
+        status: formData.status || 'pending_review',
+      }
+      const json = await adminApiFetch('/api/admin/businesses', {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      })
+      if (!json.success) throw new Error(json.error || 'Failed to update business')
       audit({
         actionType: 'update',
         action: `Updated business: ${businessId}`,
@@ -71,7 +92,7 @@ export default function BusinessDetailPage() {
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
       console.error('[v0] Error updating business:', err)
-      setError('Failed to update business')
+      setError(err instanceof Error ? err.message : 'Failed to update business')
     } finally {
       setSaving(false)
     }

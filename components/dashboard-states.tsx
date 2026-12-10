@@ -22,11 +22,9 @@ export function DashboardTabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`px-4 py-2 rounded-lg font-medium text-sm transition-colors shadow-none ${
-        active
-          ? '!bg-black !text-white hover:!bg-neutral-800'
-          : '!bg-white !text-black border border-gray-300 hover:!bg-gray-50'
-      } ${className}`}
+      className={`${
+        active ? 'pb-filter-pill-active' : 'pb-filter-pill-inactive pb-outline-btn'
+      } px-4 py-2 rounded-lg font-medium text-sm transition-colors shadow-none ${className}`}
     >
       {children}
     </button>

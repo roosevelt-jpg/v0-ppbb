@@ -30,9 +30,19 @@ export default function CharityCaseDetailPage() {
           return
         }
 
-        const charityDoc = await getDoc(doc(db, 'charity', charityId))
+        // Live cases live in charityCases (legacy rows may still be under causes).
+        let charityDoc = await getDoc(doc(db, 'charityCases', charityId))
+        let source: 'charityCases' | 'causes' | 'charity' = 'charityCases'
+        if (!charityDoc.exists()) {
+          charityDoc = await getDoc(doc(db, 'causes', charityId))
+          source = 'causes'
+        }
+        if (!charityDoc.exists()) {
+          charityDoc = await getDoc(doc(db, 'charity', charityId))
+          source = 'charity'
+        }
         if (charityDoc.exists()) {
-          const data = charityDoc.data()
+          const data = { ...charityDoc.data(), __source: source }
           setCharity(data)
           setFormData(data)
         } else {
@@ -59,7 +69,22 @@ export default function CharityCaseDetailPage() {
     setError('')
     setSuccess('')
     try {
-      await updateDoc(doc(db, 'charity', charityId), formData)
+      const source =
+        (formData.__source as 'charityCases' | 'causes' | 'charity' | undefined) || 'charityCases'
+      const { __source: _source, id: _id, ...rest } = formData as Record<string, unknown>
+      const payload: Record<string, unknown> = {
+        title: rest.title,
+        description: rest.description,
+        status: rest.status,
+        goalAmount: rest.goalAmount,
+        raisedAmount: rest.raisedAmount,
+        category: rest.category,
+        updatedAt: new Date(),
+      }
+      Object.keys(payload).forEach((key) => {
+        if (payload[key] === undefined) delete payload[key]
+      })
+      await updateDoc(doc(db, source, charityId), payload)
       audit({
         actionType: 'update',
         action: `Updated charity case: ${charityId}`,

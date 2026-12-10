@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import React from 'react'
 import Link from 'next/link'
+import { auth } from '@/lib/firebase'
 import { AdminPageLayout } from '@/components/admin-page-layout'
 import { format } from 'date-fns'
 
@@ -20,25 +21,55 @@ interface GroupMessageRow {
 export default function AdminGroupMessagesPage() {
   const [messages, setMessages] = React.useState<GroupMessageRow[]>([])
   const [loading, setLoading] = React.useState(true)
+  const [error, setError] = React.useState<string | null>(null)
 
   React.useEffect(() => {
+    let cancelled = false
+
     const load = async () => {
       try {
-        const res = await fetch('/api/admin/group-messages')
+        const token = await auth.currentUser?.getIdToken()
+        if (!token) {
+          if (!cancelled) {
+            setMessages([])
+            setError('Sign in as admin to load group messages.')
+            setLoading(false)
+          }
+          return
+        }
+        const res = await fetch('/api/admin/group-messages', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
         const json = await res.json()
+        if (cancelled) return
         if (json.success) {
           setMessages(json.data || [])
+          setError(null)
+        } else {
+          setMessages([])
+          setError(json.error || 'Failed to load group messages.')
         }
-      } catch (error) {
-        console.error('[v0] Error loading group messages:', error)
+      } catch (err) {
+        console.error('[v0] Error loading group messages:', err)
+        if (!cancelled) {
+          setMessages([])
+          setError('Failed to load group messages.')
+        }
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
 
-    load()
+    const unsub = auth.onAuthStateChanged(() => {
+      setLoading(true)
+      load()
+    })
     const interval = window.setInterval(load, 15000)
-    return () => window.clearInterval(interval)
+    return () => {
+      cancelled = true
+      unsub()
+      window.clearInterval(interval)
+    }
   }, [])
 
   return (
@@ -56,11 +87,15 @@ export default function AdminGroupMessagesPage() {
           </Link>
         </div>
 
+        {error ? (
+          <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>
+        ) : null}
+
         {loading ? (
           <p className="text-gray-500 py-12 text-center">Loading messages...</p>
-        ) : messages.length === 0 ? (
+        ) : messages.length === 0 && !error ? (
           <p className="text-gray-500 py-12 text-center bg-gray-50 rounded-lg">No group messages yet.</p>
-        ) : (
+        ) : messages.length === 0 ? null : (
           <div className="bg-white border border-gray-200 rounded-lg min-w-0">
             <div className="admin-table-scroll">
               <table className="w-full min-w-[640px]">

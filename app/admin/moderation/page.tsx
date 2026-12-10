@@ -3,9 +3,9 @@
 import React from 'react'
 import { AdminPageLayout } from '@/components/admin-page-layout'
 import { Card } from '@/components/ui/card'
-import { db } from '@/lib/firebase'
-import { collection, getDocs, query, where, updateDoc, doc, onSnapshot, orderBy, writeBatch, addDoc } from 'firebase/firestore'
-import { AlertCircle, CheckCircle, XCircle, Flag, Trash2, Ban, Eye, MessageSquare, TrendingUp, Check } from 'lucide-react'
+import { auth, db } from '@/lib/firebase'
+import { collection, query, where, updateDoc, doc, onSnapshot, orderBy, writeBatch } from 'firebase/firestore'
+import { CheckCircle, XCircle, Flag, Trash2, Ban, MessageSquare } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { AdminUserCell } from '@/components/admin-user-cell'
 import { formatUserPhoneDisplay } from '@/lib/user-profile'
@@ -13,6 +13,29 @@ import { BUTTON_PRIMARY, BUTTON_DANGER, FILTER_PILL_ACTIVE, FILTER_PILL_INACTIVE
 import { useAdminAudit } from '@/lib/use-admin-audit'
 
 type ModerationTab = 'reports' | 'users' | 'content' | 'community-messages' | 'banned-words'
+
+async function moderationFetch(path: string, init?: RequestInit) {
+  const token = await auth.currentUser?.getIdToken()
+  if (!token) throw new Error('Sign in as admin to continue')
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+  })
+  return res.json()
+}
+
+function relativeTime(value: unknown) {
+  if (!value) return formatDistanceToNow(new Date(), { addSuffix: true })
+  if (typeof value === 'object' && value !== null && 'toDate' in value && typeof (value as { toDate: () => Date }).toDate === 'function') {
+    return formatDistanceToNow((value as { toDate: () => Date }).toDate(), { addSuffix: true })
+  }
+  const parsed = new Date(value as string)
+  return formatDistanceToNow(Number.isNaN(parsed.getTime()) ? new Date() : parsed, { addSuffix: true })
+}
 
 export default function ModerationPage() {
   const audit = useAdminAudit()
@@ -22,6 +45,7 @@ export default function ModerationPage() {
   const [communityMessages, setCommunityMessages] = React.useState<any[]>([])
   const [bannedWords, setBannedWords] = React.useState<string[]>([])
   const [loading, setLoading] = React.useState(true)
+  const [moderationError, setModerationError] = React.useState<string | null>(null)
   const [filter, setFilter] = React.useState<'all' | 'pending' | 'resolved'>('pending')
   const [activeTab, setActiveTab] = React.useState<ModerationTab>('reports')
   const [searchTerm, setSearchTerm] = React.useState('')
@@ -35,9 +59,9 @@ export default function ModerationPage() {
     const unsubscribe = onSnapshot(
       query(collection(db, 'communityReports'), orderBy('createdAt', 'desc')),
       (snapshot) => {
-        const reportsData = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
+        const reportsData = snapshot.docs.map(docSnap => ({
+          id: docSnap.id,
+          ...docSnap.data()
         }))
         setReports(reportsData)
       },
@@ -53,9 +77,9 @@ export default function ModerationPage() {
     const unsubscribe = onSnapshot(
       query(collection(db, 'users'), where('flags', '>', 0)),
       (snapshot) => {
-        const userData = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
+        const userData = snapshot.docs.map(docSnap => ({
+          id: docSnap.id,
+          ...docSnap.data()
         }))
         setFlaggedUsers(userData)
         setLoading(false)
@@ -68,57 +92,29 @@ export default function ModerationPage() {
     return () => unsubscribe()
   }, [])
 
-  // Fetch flagged content
-  React.useEffect(() => {
-    const unsubscribe = onSnapshot(
-      query(collection(db, 'posts'), where('flagged', '==', true), orderBy('createdAt', 'desc')),
-      (snapshot) => {
-        const contentData = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }))
-        setFlaggedContent(contentData)
-      },
-      (error) => {
-        console.error('[v0] Error fetching flagged content:', error)
+  const loadModerationExtras = React.useCallback(async () => {
+    try {
+      setModerationError(null)
+      const json = await moderationFetch('/api/admin/moderation')
+      if (!json.success) {
+        setModerationError(json.error || 'Failed to load moderation data')
+        return
       }
-    )
-    return () => unsubscribe()
-  }, [])
-
-  // Fetch flagged community messages
-  React.useEffect(() => {
-    const unsubscribe = onSnapshot(
-      query(collection(db, 'community_messages'), where('isFlagged', '==', true), orderBy('createdAt', 'desc')),
-      (snapshot) => {
-        const messagesData = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }))
-        setCommunityMessages(messagesData)
-      },
-      (error) => {
-        console.error('[v0] Error fetching flagged messages:', error)
-      }
-    )
-    return () => unsubscribe()
-  }, [])
-
-  // Fetch banned words
-  React.useEffect(() => {
-    const fetchBannedWords = async () => {
-      try {
-        const settingsSnap = await getDocs(collection(db, 'moderation_settings'))
-        if (settingsSnap.docs.length > 0) {
-          const words = settingsSnap.docs[0]?.data()?.bannedWords || []
-          setBannedWords(words)
-        }
-      } catch (error) {
-        console.error('[v0] Error fetching banned words:', error)
-      }
+      setFlaggedContent(Array.isArray(json.posts) ? json.posts : [])
+      setCommunityMessages(Array.isArray(json.messages) ? json.messages : [])
+      setBannedWords(Array.isArray(json.bannedWords) ? json.bannedWords : [])
+    } catch (error) {
+      console.error('[v0] Error loading moderation extras:', error)
+      setModerationError(error instanceof Error ? error.message : 'Failed to load moderation data')
     }
-    fetchBannedWords()
   }, [])
+
+  React.useEffect(() => {
+    const unsub = auth.onAuthStateChanged((user) => {
+      if (user) loadModerationExtras()
+    })
+    return () => unsub()
+  }, [loadModerationExtras])
 
   const handleApprove = async (reportId: string) => {
     try {
@@ -136,6 +132,7 @@ export default function ModerationPage() {
       })
     } catch (error) {
       console.error('[v0] Error approving report:', error)
+      alert('Failed to approve report')
     }
   }
 
@@ -155,25 +152,28 @@ export default function ModerationPage() {
       })
     } catch (error) {
       console.error('[v0] Error rejecting report:', error)
+      alert('Failed to reject report')
     }
   }
 
-  const handleDeleteContent = async (contentId: string) => {
+  const handleDeleteContent = async (content: { id: string; path?: string }) => {
     try {
-      await updateDoc(doc(db, 'posts', contentId), {
-        deleted: true,
-        deletedAt: new Date(),
-        deletedBy: 'admin'
+      const json = await moderationFetch('/api/admin/moderation', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'delete-post', path: content.path }),
       })
+      if (!json.success) throw new Error(json.error || 'Delete failed')
       audit({
         actionType: 'delete',
-        action: `Deleted flagged post: ${contentId}`,
+        action: `Deleted flagged post: ${content.id}`,
         entityType: 'content',
-        entityId: contentId,
+        entityId: content.id,
         status: 'success',
       })
+      await loadModerationExtras()
     } catch (error) {
       console.error('[v0] Error deleting content:', error)
+      alert(error instanceof Error ? error.message : 'Failed to delete content')
     }
   }
 
@@ -194,6 +194,7 @@ export default function ModerationPage() {
       })
     } catch (error) {
       console.error('[v0] Error banning user:', error)
+      alert('Failed to ban user')
     }
   }
 
@@ -222,6 +223,7 @@ export default function ModerationPage() {
       setBulkAction(null)
     } catch (error) {
       console.error('[v0] Error bulk moderating:', error)
+      alert('Bulk moderation failed')
     }
   }
 
@@ -235,43 +237,53 @@ export default function ModerationPage() {
     setSelectedReports(newSelected)
   }
 
-  const handleDeleteCommunityMessage = async (messageId: string) => {
+  const handleDeleteCommunityMessage = async (message: { id: string; path?: string }) => {
     try {
-      console.log('[v0] Deleting community message:', messageId)
-      await updateDoc(doc(db, 'community_messages', messageId), {
-        moderationStatus: 'rejected',
-        isFlagged: false,
-        deletedAt: new Date(),
-        deletedBy: 'admin'
+      const json = await moderationFetch('/api/admin/moderation', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'reject-message',
+          path: message.path,
+          messageId: message.id,
+        }),
       })
+      if (!json.success) throw new Error(json.error || 'Delete failed')
       audit({
         actionType: 'delete',
-        action: `Deleted community message: ${messageId}`,
+        action: `Deleted community message: ${message.id}`,
         entityType: 'content',
-        entityId: messageId,
+        entityId: message.id,
         status: 'success',
       })
+      await loadModerationExtras()
     } catch (error) {
       console.error('[v0] Error deleting community message:', error)
+      alert(error instanceof Error ? error.message : 'Failed to delete message')
     }
   }
 
-  const handleApproveCommunityMessage = async (messageId: string) => {
+  const handleApproveCommunityMessage = async (message: { id: string; path?: string }) => {
     try {
-      console.log('[v0] Approving community message:', messageId)
-      await updateDoc(doc(db, 'community_messages', messageId), {
-        moderationStatus: 'approved',
-        isFlagged: false
+      const json = await moderationFetch('/api/admin/moderation', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'approve-message',
+          path: message.path,
+          messageId: message.id,
+        }),
       })
+      if (!json.success) throw new Error(json.error || 'Approve failed')
       audit({
         actionType: 'approve',
-        action: `Approved community message: ${messageId}`,
+        action: `Approved community message: ${message.id}`,
         entityType: 'content',
-        entityId: messageId,
+        entityId: message.id,
         status: 'success',
       })
+      await loadModerationExtras()
     } catch (error) {
       console.error('[v0] Error approving community message:', error)
+      alert(error instanceof Error ? error.message : 'Failed to approve message')
     }
   }
 
@@ -281,60 +293,43 @@ export default function ModerationPage() {
     try {
       const word = newBannedWord.toLowerCase().trim()
       const updatedWords = [...bannedWords, word]
-      
-      console.log('[v0] Adding banned word:', word)
-      
-      const settingsSnap = await getDocs(collection(db, 'moderation_settings'))
-      if (settingsSnap.docs.length > 0) {
-        await updateDoc(doc(db, 'moderation_settings', settingsSnap.docs[0].id), {
-          bannedWords: updatedWords,
-          updatedAt: new Date()
-        })
-      } else {
-        await addDoc(collection(db, 'moderation_settings'), {
-          bannedWords: updatedWords,
-          createdAt: new Date()
-        })
-      }
-      
+      const json = await moderationFetch('/api/admin/moderation', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'set-banned-words', bannedWords: updatedWords }),
+      })
+      if (!json.success) throw new Error(json.error || 'Failed to save banned word')
       audit({
         actionType: 'update',
         action: `Added banned word: ${word}`,
         entityType: 'settings',
         status: 'success',
       })
-
-      setBannedWords(updatedWords)
+      setBannedWords(Array.isArray(json.bannedWords) ? json.bannedWords : updatedWords)
       setNewBannedWord('')
     } catch (error) {
       console.error('[v0] Error adding banned word:', error)
+      alert(error instanceof Error ? error.message : 'Failed to add banned word')
     }
   }
 
   const handleRemoveBannedWord = async (wordToRemove: string) => {
     try {
       const updatedWords = bannedWords.filter(w => w !== wordToRemove)
-      
-      console.log('[v0] Removing banned word:', wordToRemove)
-      
-      const settingsSnap = await getDocs(collection(db, 'moderation_settings'))
-      if (settingsSnap.docs.length > 0) {
-        await updateDoc(doc(db, 'moderation_settings', settingsSnap.docs[0].id), {
-          bannedWords: updatedWords,
-          updatedAt: new Date()
-        })
-      }
-      
+      const json = await moderationFetch('/api/admin/moderation', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'set-banned-words', bannedWords: updatedWords }),
+      })
+      if (!json.success) throw new Error(json.error || 'Failed to remove banned word')
       audit({
         actionType: 'update',
         action: `Removed banned word: ${wordToRemove}`,
         entityType: 'settings',
         status: 'success',
       })
-
-      setBannedWords(updatedWords)
+      setBannedWords(Array.isArray(json.bannedWords) ? json.bannedWords : updatedWords)
     } catch (error) {
       console.error('[v0] Error removing banned word:', error)
+      alert(error instanceof Error ? error.message : 'Failed to remove banned word')
     }
   }
 
@@ -360,6 +355,9 @@ export default function ModerationPage() {
   return (
     <AdminPageLayout title="Moderation" subtitle="Review and manage community reports">
       <div className="space-y-8">
+        {moderationError ? (
+          <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{moderationError}</p>
+        ) : null}
         {/* Stats Grid */}
         <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
           <Card className="p-4 border border-neutral-200">
@@ -560,7 +558,7 @@ export default function ModerationPage() {
               <Card className="p-8 border border-neutral-200 text-center text-neutral-600">No flagged content</Card>
             ) : (
               flaggedContent.map(content => (
-                <Card key={content.id} className="p-4 border border-neutral-200">
+                <Card key={content.path || content.id} className="p-4 border border-neutral-200">
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 mb-2">
@@ -568,11 +566,11 @@ export default function ModerationPage() {
                         <h4 className="font-semibold text-neutral-900 line-clamp-2">{content.text}</h4>
                       </div>
                       <p className="text-xs text-neutral-500">
-                        By: {content.authorName} • {formatDistanceToNow(content.createdAt?.toDate?.() || new Date(), { addSuffix: true })}
+                        By: {content.authorName} • {relativeTime(content.createdAt)}
                       </p>
                     </div>
                     <button
-                      onClick={() => handleDeleteContent(content.id)}
+                      onClick={() => handleDeleteContent(content)}
                       className="px-3 py-2 bg-red-100 text-red-700 rounded-lg text-sm font-medium hover:bg-red-200 transition flex items-center gap-1"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -605,12 +603,12 @@ export default function ModerationPage() {
             ) : (
               <div className="space-y-3">
                 {(communityFilter === 'all' ? communityMessages : communityMessages.filter(m => m.moderationStatus === 'pending')).map(message => (
-                  <Card key={message.id} className="p-4 border border-neutral-200">
+                  <Card key={message.path || message.id} className="p-4 border border-neutral-200">
                     <div className="flex items-start gap-4">
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-2">
                           <Flag className="w-4 h-4 text-red-600" />
-                          <span className="font-semibold text-neutral-900">{message.content.slice(0, 100)}</span>
+                          <span className="font-semibold text-neutral-900">{String(message.content || '').slice(0, 100)}</span>
                           <span className={`text-xs px-2 py-1 rounded font-medium ${
                             message.moderationStatus === 'pending' ? 'bg-amber-100 text-amber-800' :
                             message.moderationStatus === 'approved' ? 'bg-green-100 text-green-800' :
@@ -622,21 +620,21 @@ export default function ModerationPage() {
                         <p className="text-sm text-neutral-600 mb-2">{message.content}</p>
                         <div className="flex gap-4 text-xs text-neutral-500">
                           <span>By: {message.authorName}</span>
-                          <span>Community: {message.communityId}</span>
-                          <span>{formatDistanceToNow(message.createdAt?.toDate?.() || new Date(), { addSuffix: true })}</span>
+                          <span>Community: {message.communityId || '—'}</span>
+                          <span>{relativeTime(message.createdAt)}</span>
                         </div>
                       </div>
                       {message.moderationStatus === 'pending' && (
                         <div className="flex gap-2 flex-shrink-0">
                           <button
-                            onClick={() => handleApproveCommunityMessage(message.id)}
+                            onClick={() => handleApproveCommunityMessage(message)}
                             className={`${BUTTON_PRIMARY} text-sm flex items-center gap-1`}
                           >
                             <CheckCircle className="w-4 h-4" />
                             Approve
                           </button>
                           <button
-                            onClick={() => handleDeleteCommunityMessage(message.id)}
+                            onClick={() => handleDeleteCommunityMessage(message)}
                             className={`${BUTTON_DANGER} text-sm flex items-center gap-1`}
                           >
                             <Trash2 className="w-4 h-4" />

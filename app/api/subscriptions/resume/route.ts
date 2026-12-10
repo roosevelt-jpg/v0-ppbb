@@ -13,13 +13,47 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(req: NextRequest) {
   try {
+    const authHeader = req.headers.get('authorization') || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null
+    const uid = token ? await verifyIdToken(token) : null
+    if (!uid) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
     const body = await req.json().catch(() => ({} as { subscriptionId?: string }))
     const donationSubscriptionId = String(body.subscriptionId || '').trim()
     if (donationSubscriptionId) {
-      const { resumeSubscription } = await import('@/lib/stripe-utils')
-      await resumeSubscription(donationSubscriptionId)
       const db = getAdminDb()
-      await db.collection('subscriptions').doc(donationSubscriptionId).set(
+      let docRef = db.collection('subscriptions').doc(donationSubscriptionId)
+      let snap = await docRef.get()
+      if (!snap.exists && donationSubscriptionId.startsWith('sub_')) {
+        const q = await db
+          .collection('subscriptions')
+          .where('stripeSubscriptionId', '==', donationSubscriptionId)
+          .limit(1)
+          .get()
+        if (!q.empty) {
+          docRef = q.docs[0].ref
+          snap = q.docs[0]
+        }
+      }
+      if (!snap.exists) {
+        return NextResponse.json({ error: 'Subscription not found' }, { status: 404 })
+      }
+      const data = snap.data() || {}
+      if (String(data.userId || '') !== uid) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+      }
+      const stripeId =
+        String(data.stripeSubscriptionId || '').trim() ||
+        (donationSubscriptionId.startsWith('sub_') ? donationSubscriptionId : '') ||
+        (snap.id.startsWith('sub_') ? snap.id : '')
+      if (!stripeId) {
+        return NextResponse.json({ error: 'No Stripe subscription on this donation' }, { status: 400 })
+      }
+      const { resumeSubscription } = await import('@/lib/stripe-utils')
+      await resumeSubscription(stripeId)
+      await docRef.set(
         {
           status: 'active',
           resumedAt: FieldValue.serverTimestamp(),
@@ -28,13 +62,6 @@ export async function POST(req: NextRequest) {
         { merge: true }
       )
       return NextResponse.json({ success: true })
-    }
-
-    const authHeader = req.headers.get('authorization') || ''
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null
-    const uid = token ? await verifyIdToken(token) : null
-    if (!uid) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
     const db = getAdminDb()

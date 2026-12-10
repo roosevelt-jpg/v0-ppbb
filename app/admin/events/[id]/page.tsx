@@ -7,8 +7,14 @@ import { AdminPageLayout } from '@/components/admin-page-layout'
 import { Card } from '@/components/ui/card'
 import { format } from 'date-fns'
 import type { Event } from '@/lib/event-types'
+import { toEventDate } from '@/lib/event-utils'
 import { CheckCircle, XCircle, AlertCircle, ChevronLeft, Edit2 } from 'lucide-react'
 import { EventDescriptionBody } from '@/components/events/event-description'
+
+function formatEventDay(value: unknown) {
+  const date = toEventDate(value)
+  return date ? format(date, 'MMM dd, yyyy') : '—'
+}
 
 export default function EventDetailPage() {
   const router = useRouter()
@@ -83,12 +89,15 @@ export default function EventDetailPage() {
         }),
       })
       const json = await res.json()
-      if (json.success) {
-        loadEvent()
-        setApprovalNotes('')
+      if (!json.success) {
+        alert(json.error || 'Failed to approve event')
+        return
       }
+      loadEvent()
+      setApprovalNotes('')
     } catch (err) {
       console.error('[v0] Error approving event:', err)
+      alert('Failed to approve event')
     } finally {
       setActionLoading(false)
     }
@@ -107,12 +116,15 @@ export default function EventDetailPage() {
         }),
       })
       const json = await res.json()
-      if (json.success) {
-        loadEvent()
-        setApprovalNotes('')
+      if (!json.success) {
+        alert(json.error || 'Failed to reject event')
+        return
       }
+      loadEvent()
+      setApprovalNotes('')
     } catch (err) {
       console.error('[v0] Error rejecting event:', err)
+      alert('Failed to reject event')
     } finally {
       setActionLoading(false)
     }
@@ -131,12 +143,15 @@ export default function EventDetailPage() {
         }),
       })
       const json = await res.json()
-      if (json.success) {
-        loadEvent()
-        setApprovalNotes('')
+      if (!json.success) {
+        alert(json.error || 'Failed to request changes')
+        return
       }
+      loadEvent()
+      setApprovalNotes('')
     } catch (err) {
       console.error('[v0] Error requesting changes:', err)
+      alert('Failed to request changes')
     } finally {
       setActionLoading(false)
     }
@@ -204,7 +219,7 @@ export default function EventDetailPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card style={{ backgroundColor: '#ffffff', borderColor: '#e4e1da', padding: '16px' }}>
             <p className="text-xs text-gray-600">Date</p>
-            <p className="text-sm font-semibold mt-1">{format(new Date(event.startDate), 'MMM dd, yyyy')}</p>
+            <p className="text-sm font-semibold mt-1">{formatEventDay(event.startDate)}</p>
           </Card>
           <Card style={{ backgroundColor: '#ffffff', borderColor: '#e4e1da', padding: '16px' }}>
             <p className="text-xs text-gray-600">Category</p>
@@ -346,9 +361,9 @@ export default function EventDetailPage() {
             <Card style={{ backgroundColor: '#ffffff', borderColor: '#e4e1da', padding: '24px' }}>
               <h3 className="font-semibold mb-4">Info</h3>
               <div className="space-y-2 text-sm">
-                <p><span className="text-gray-600">Created:</span> {format(new Date(event.createdAt), 'MMM dd, yyyy')}</p>
+                <p><span className="text-gray-600">Created:</span> {formatEventDay(event.createdAt)}</p>
                 {event.approvedAt && (
-                  <p><span className="text-gray-600">Approved:</span> {format(new Date(event.approvedAt), 'MMM dd, yyyy')}</p>
+                  <p><span className="text-gray-600">Approved:</span> {formatEventDay(event.approvedAt)}</p>
                 )}
               </div>
             </Card>

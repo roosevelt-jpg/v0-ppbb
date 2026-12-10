@@ -10,7 +10,7 @@ import { Plus, Edit2, Trash2 } from 'lucide-react'
 import type { Event } from '@/lib/event-types'
 import { Card } from '@/components/ui/card'
 import { format } from 'date-fns'
-import { getEventLocationLabel } from '@/lib/event-utils'
+import { getEventLocationLabel, toEventDate } from '@/lib/event-utils'
 import { EventBannerThumb } from '@/components/events/event-banner-thumb'
 
 export default function BusinessEventsPage() {
@@ -132,7 +132,10 @@ export default function BusinessEventsPage() {
                     <div className="min-w-0 flex-1">
                       <h3 className="break-words text-base font-semibold text-[#111]">{event.title}</h3>
                       <p className="mt-1 text-sm text-neutral-500 dark:text-muted-foreground">
-                        {format(new Date(event.startDate), 'MMM dd, yyyy')} • {event.category}
+                        {(toEventDate(event.startDate)
+                          ? format(toEventDate(event.startDate) as Date, 'MMM dd, yyyy')
+                          : '—')}{' '}
+                        • {event.category}
                       </p>
                       <p className="mt-1 break-words text-xs text-neutral-600 dark:text-muted-foreground">
                         {getEventLocationLabel(event as never)}

@@ -473,6 +473,7 @@ export async function PUT(request: NextRequest) {
     const publishSeries = updates.status === 'published' && updates.publishSeries === true
     delete updates.unpublishSeries
     delete updates.publishSeries
+    delete updates.adminModerationUpdate
 
     if (updates.startDate && typeof updates.startDate === 'string') {
       updates.startDate = new Date(updates.startDate)
@@ -489,7 +490,17 @@ export async function PUT(request: NextRequest) {
       mergedRole === 'business' &&
       (mergedPricing === 'paid_by_business' ||
         (mergedPricing !== 'free' && mergedPricing !== 'member_only' && mergedPricing !== 'paid_by_pb'))
-    if (isBusinessPaidUpdate && updates.status !== 'unpublished') {
+    // Admin approve / reject / request-changes only send status fields — never block those.
+    const adminModerationUpdate =
+      updates.approvedBy != null ||
+      (['published', 'rejected', 'changes_requested', 'pending_approval'].includes(
+        String(updates.status || '')
+      ) &&
+        updates.hostPaymentLink === undefined &&
+        updates.paymentLink === undefined &&
+        updates.hostWhatsapp === undefined &&
+        updates.whatsapp === undefined)
+    if (isBusinessPaidUpdate && updates.status !== 'unpublished' && !adminModerationUpdate) {
       const link = String(
         updates.hostPaymentLink ?? existing.hostPaymentLink ?? updates.paymentLink ?? ''
       ).trim()
