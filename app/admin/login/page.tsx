@@ -77,7 +77,7 @@ function AdminLoginForm() {
   useEffect(() => {
     if (authLoading) return
     if (user && hasAdminAccess(user) && hasValidAdminMfaSession(user.id)) {
-      router.replace(safeReturnUrl)
+      window.location.assign(safeReturnUrl)
       return
     }
     if (passwordFlowActive.current) return
@@ -176,7 +176,8 @@ function AdminLoginForm() {
         route: safeReturnUrl,
       })
     }
-    router.replace(safeReturnUrl)
+    // Hard navigate — soft router.replace was timing out (HTTP 504) behind the PWA worker.
+    window.location.assign(safeReturnUrl)
   }
 
   const handleForgotPassword = async () => {
@@ -349,7 +350,7 @@ function AdminLoginForm() {
         completeLoginAudit({ id: snap.id, ...snap.data() } as User)
       }
 
-      router.replace(safeReturnUrl)
+      window.location.assign(safeReturnUrl)
     } catch (err) {
       console.error('[admin login] verify otp', err)
       setError('Could not verify code. Please try again.')

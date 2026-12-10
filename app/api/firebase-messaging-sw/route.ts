@@ -75,31 +75,14 @@ self.addEventListener('notificationclick', function (event) {
   );
 });
 
+// SW version: bump when changing this file so browsers drop the old worker.
+// v3 — no fetch intercept (old handler returned fake HTTP 504 on slow navigations).
 self.addEventListener('install', function () {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', function (event) {
   event.waitUntil(self.clients.claim());
-});
-
-self.addEventListener('fetch', function (event) {
-  var request = event.request;
-  if (!request || request.method !== 'GET') return;
-  var url = request.url || '';
-  if (url.indexOf('http') !== 0) return;
-  // Same-origin only. Re-fetching cross-origin media (YouTube thumbs, CDNs)
-  // through the SW returns empty/opaque failures and breaks homepage cards.
-  try {
-    if (new URL(url).origin !== self.location.origin) return;
-  } catch (e) {
-    return;
-  }
-  event.respondWith(
-    fetch(request).catch(function () {
-      return new Response('', { status: 504, statusText: 'offline' });
-    })
-  );
 });
 `
 

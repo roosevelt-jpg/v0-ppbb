@@ -10,8 +10,8 @@ import { getCommunityStats, formatDonations, CommunityStats } from '@/lib/commun
 import { Logo } from '@/components/logo'
 import { AlertCircle, Check } from 'lucide-react'
 import { logActivity } from '@/lib/activity-logger'
-import { hasBusinessAccess } from '@/lib/roles'
 import { User } from '@/lib/types'
+import { hardNavigate, resolvePostLoginPath } from '@/lib/post-login-redirect'
 
 function LoginPageContent() {
   const router = useRouter()
@@ -31,28 +31,12 @@ function LoginPageContent() {
     facebook: { enabled: false, configured: false },
   })
 
-  // Route the user after a successful login. Honor returnUrl or redirect query params first.
-  const routeAfterLogin = (user: User) => {
-    const params = new URLSearchParams(window.location.search)
-    const returnUrl = params.get('returnUrl') || params.get('redirect')
-    if (returnUrl && returnUrl.startsWith('/')) {
-      router.push(returnUrl)
-      return
-    }
-
-    if (!user.role) {
-      router.push('/')
-      return
-    }
-
-    if (user.role === 'admin' || user.role === 'super_admin') {
-      router.push('/admin')
-    } else if (hasBusinessAccess(user)) {
-      router.push('/business/dashboard')
-    } else if (user.role === 'sponsor') {
-      router.push('/sponsor')
-    } else {
-      router.push('/dashboard')
+  const routeAfterLogin = async (user: User) => {
+    try {
+      const path = await resolvePostLoginPath(user)
+      hardNavigate(path)
+    } catch {
+      hardNavigate('/dashboard')
     }
   }
 
@@ -184,8 +168,8 @@ function LoginPageContent() {
         /* login alert is best-effort */
       }
 
-      setLoading(false)
-      routeAfterLogin(user)
+      void routeAfterLogin(user)
+      return
     } else {
       setError('Sign in succeeded but no user profile was returned.')
       setLoading(false)
@@ -245,7 +229,8 @@ function LoginPageContent() {
         /* login alert is best-effort */
       }
 
-      routeAfterLogin(user)
+      void routeAfterLogin(user)
+      return
     } else {
       setOauthLoading(null)
     }

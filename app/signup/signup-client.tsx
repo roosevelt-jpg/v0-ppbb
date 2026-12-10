@@ -304,7 +304,14 @@ function SignupPageContent() {
         timestamp: new Date().toISOString()
       })
 
-      router.push('/dashboard')
+      const next =
+        formData.memberType === 'business'
+          ? '/business/dashboard'
+          : formData.memberType === 'sponsor'
+            ? '/sponsor'
+            : '/dashboard'
+      window.location.assign(next)
+      return
     } catch (err: any) {
       const errorMsg = err.message || 'Registration failed'
       setError(errorMsg)
