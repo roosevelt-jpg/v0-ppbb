@@ -278,11 +278,11 @@ export default function DashboardPage() {
                     <button
                       type="button"
                       onClick={() => dismissNotification(n.id)}
-                      className="pb-ghost-btn inline-flex items-center justify-center h-7 min-h-0 min-w-7 px-2 rounded-md border border-neutral-300 text-neutral-700 text-xs font-semibold hover:bg-neutral-100"
+                      className="pb-outline-btn inline-flex items-center justify-center gap-1 h-7 min-h-0 px-2.5 rounded-md text-xs font-semibold"
                       aria-label="Dismiss"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden />
-                      <span className="sr-only">Dismiss</span>
+                      Dismiss
                     </button>
                   </div>
                 </div>
