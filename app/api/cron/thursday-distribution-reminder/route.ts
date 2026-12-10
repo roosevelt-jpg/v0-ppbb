@@ -17,10 +17,11 @@ function isAuthorized(request: NextRequest): boolean {
 }
 
 /**
- * Weekly job (AWS host crontab via deploy.yml).
- * Every Wednesday (Asia/Dubai): push + in-app reminder to register for Thursday distribution.
+ * Manual / backup entry for Thursday-distribution registration pushes.
+ * Normal schedule is driven by the hourly event-reminders cron:
+ *   Wednesday ~18:00 and Thursday ~08:00 Asia/Dubai.
  * Auth: Authorization Bearer CRON_SECRET.
- * Optional: ?force=1 to resend in the same week (still requires auth).
+ * Optional: ?force=1&slot=wednesday_evening|thursday_morning
  */
 export async function GET(request: NextRequest) {
   if (!isAuthorized(request)) {
@@ -29,7 +30,15 @@ export async function GET(request: NextRequest) {
 
   try {
     const force = request.nextUrl.searchParams.get('force') === '1'
-    const result = await runThursdayDistributionReminder({ force })
+    const slotParam = request.nextUrl.searchParams.get('slot')
+    const forceSlot =
+      slotParam === 'wednesday_evening' || slotParam === 'thursday_morning'
+        ? slotParam
+        : undefined
+    const result = await runThursdayDistributionReminder({
+      force,
+      forceSlot: force ? forceSlot || 'wednesday_evening' : undefined,
+    })
     return NextResponse.json({ success: true, ...result })
   } catch (error) {
     console.error('[cron/thursday-distribution-reminder]', error)

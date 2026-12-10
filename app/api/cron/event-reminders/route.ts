@@ -136,6 +136,8 @@ function pushTitle(kind: EventReminderKind, daysUntil: number): string {
  * Hourly job (AWS host crontab via .github/workflows/deploy.yml — not Vercel).
  * Confirmed registrants get a daily countdown at 09:00 Asia/Dubai only when
  * the event is within 14 days, plus ~2-day and ~6-hour reminders.
+ * Also fires Thursday-distribution registration pushes:
+ *   Wednesday ~18:00 and Thursday ~08:00 Asia/Dubai.
  * Auth: Authorization Bearer CRON_SECRET.
  */
 export async function GET(request: NextRequest) {
@@ -145,6 +147,18 @@ export async function GET(request: NextRequest) {
   void import('@/lib/volunteer-hours-from-event')
     .then(({ backfillVolunteerHoursBatch }) => backfillVolunteerHoursBatch(40))
     .catch((err) => console.error('[cron/event-reminders] volunteer hours:', err))
+
+  let thursdayDistribution: Awaited<
+    ReturnType<typeof import('@/lib/thursday-distribution-reminder').runThursdayDistributionReminder>
+  > | null = null
+  try {
+    const { runThursdayDistributionReminder } = await import(
+      '@/lib/thursday-distribution-reminder'
+    )
+    thursdayDistribution = await runThursdayDistributionReminder()
+  } catch (err) {
+    console.error('[cron/event-reminders] thursday distribution:', err)
+  }
 
   try {
     const db = getAdminDb()
@@ -308,6 +322,7 @@ export async function GET(request: NextRequest) {
       scannedRegs,
       sent,
       skipped,
+      thursdayDistribution,
     })
   } catch (error) {
     console.error('[cron/event-reminders]', error)

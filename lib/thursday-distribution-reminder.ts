@@ -4,6 +4,8 @@ import { isCharityVolunteerEvent } from '@/lib/charity-event'
 import { notifyAllSubscribers } from '@/lib/push-notifications-server'
 import { notifyMembersInApp } from '@/lib/in-app-notifications'
 
+export type DistributionReminderSlot = 'wednesday_evening' | 'thursday_morning'
+
 function toDate(value: unknown): Date | null {
   if (!value) return null
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
@@ -19,14 +21,28 @@ function toDate(value: unknown): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
-function dubaiWeekday(now = new Date()): number {
-  // 0=Sun … 6=Sat in Asia/Dubai
-  const label = new Intl.DateTimeFormat('en-US', {
+function dubaiParts(now = new Date()): { weekday: number; hour: number; dayKey: string } {
+  const weekdayLabel = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Dubai',
     weekday: 'short',
   }).format(now)
   const map: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
-  return map[label] ?? -1
+  const hourStr = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Dubai',
+    hour: 'numeric',
+    hour12: false,
+  }).format(now)
+  const dayKey = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dubai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now)
+  return {
+    weekday: map[weekdayLabel] ?? -1,
+    hour: Number(hourStr),
+    dayKey,
+  }
 }
 
 function dubaiWeekKey(now = new Date()): string {
@@ -58,6 +74,17 @@ function distributionScore(data: Record<string, unknown>): number {
   return score
 }
 
+/** Wednesday evening ~18:00 Asia/Dubai; Thursday morning ~08:00 Asia/Dubai. */
+export function resolveDistributionReminderSlot(
+  now = new Date()
+): DistributionReminderSlot | null {
+  const { weekday, hour } = dubaiParts(now)
+  // Hourly cron: catch a 60-minute window around the target hour.
+  if (weekday === 3 && hour === 18) return 'wednesday_evening'
+  if (weekday === 4 && hour === 8) return 'thursday_morning'
+  return null
+}
+
 export async function findUpcomingThursdayDistribution(): Promise<{
   id: string
   title: string
@@ -86,29 +113,48 @@ export async function findUpcomingThursdayDistribution(): Promise<{
   return best ? { id: best.id, title: best.title } : null
 }
 
-/**
- * Wednesday broadcast: remind members to register for Thursday night distribution.
- * Idempotent per Dubai ISO week unless `force` is true.
- */
-export async function runThursdayDistributionReminder(opts?: {
-  force?: boolean
-  now?: Date
-}): Promise<{
+function copyForSlot(slot: DistributionReminderSlot): { title: string; body: string } {
+  if (slot === 'thursday_morning') {
+    return {
+      title: 'Thursday distribution is tonight',
+      body: "Register now if you haven't already. Turn on Allow Push Notifications so you never miss a reminder.",
+    }
+  }
+  return {
+    title: 'Thursday distribution is tomorrow',
+    body: "Register tonight for tomorrow's distribution. Turn on Allow Push Notifications so you never miss a Wednesday reminder.",
+  }
+}
+
+export type DistributionReminderResult = {
   ran: boolean
   skipped?: string
+  slot: DistributionReminderSlot | null
   weekKey: string
   eventId: string | null
   sent: number
   skippedPush: number
-}> {
+}
+
+/**
+ * Reminds members to register for Thursday night distribution.
+ * Slots: Wednesday evening + Thursday morning (Asia/Dubai).
+ * Idempotent per week+slot unless `force` is true.
+ */
+export async function runThursdayDistributionReminder(opts?: {
+  force?: boolean
+  forceSlot?: DistributionReminderSlot
+  now?: Date
+}): Promise<DistributionReminderResult> {
   const now = opts?.now || new Date()
   const weekKey = dubaiWeekKey(now)
-  const receiptId = `thursday-distribution-${weekKey}`
+  const slot = opts?.forceSlot || resolveDistributionReminderSlot(now)
 
-  if (dubaiWeekday(now) !== 3 && !opts?.force) {
+  if (!slot && !opts?.force) {
     return {
       ran: false,
-      skipped: 'Not Wednesday in Asia/Dubai',
+      skipped: 'Outside Wednesday evening / Thursday morning windows (Asia/Dubai)',
+      slot: null,
       weekKey,
       eventId: null,
       sent: 0,
@@ -116,13 +162,18 @@ export async function runThursdayDistributionReminder(opts?: {
     }
   }
 
+  const activeSlot: DistributionReminderSlot =
+    slot || opts?.forceSlot || 'wednesday_evening'
+  const receiptId = `thursday-distribution-${weekKey}-${activeSlot}`
   const db = getAdminDb()
+
   if (!opts?.force) {
     const existing = await db.collection('cronReceipts').doc(receiptId).get()
     if (existing.exists) {
       return {
         ran: false,
-        skipped: 'Already sent this week',
+        skipped: `Already sent ${activeSlot} this week`,
+        slot: activeSlot,
         weekKey,
         eventId: null,
         sent: 0,
@@ -133,15 +184,14 @@ export async function runThursdayDistributionReminder(opts?: {
 
   const event = await findUpcomingThursdayDistribution()
   const clickAction = event ? `/events/${event.id}` : '/events'
-  const title = 'Thursday distribution is tomorrow'
-  const body =
-    "Register now for tomorrow night's distribution. Turn on Allow Push Notifications so you never miss a Wednesday reminder."
+  const { title, body } = copyForSlot(activeSlot)
 
   const result = await notifyAllSubscribers(
     { title, body },
     {
       type: 'event_reminder',
       click_action: clickAction,
+      slot: activeSlot,
       ...(event ? { eventId: event.id } : {}),
     }
   )
@@ -156,6 +206,7 @@ export async function runThursdayDistributionReminder(opts?: {
   await db.collection('cronReceipts').doc(receiptId).set(
     {
       kind: 'thursday_distribution_reminder',
+      slot: activeSlot,
       weekKey,
       eventId: event?.id || null,
       eventTitle: event?.title || null,
@@ -169,6 +220,7 @@ export async function runThursdayDistributionReminder(opts?: {
 
   return {
     ran: true,
+    slot: activeSlot,
     weekKey,
     eventId: event?.id || null,
     sent: result.sent,

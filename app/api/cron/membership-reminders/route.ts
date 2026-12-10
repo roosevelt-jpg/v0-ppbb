@@ -65,20 +65,6 @@ export async function GET(request: NextRequest) {
       console.error('[cron/membership-reminders] member greetings:', err)
     }
 
-    // Wednesday (Asia/Dubai): remind everyone to register for Thursday distribution.
-    // Idempotent — no-ops on other weekdays / if already sent this week.
-    let thursdayDistribution: Awaited<
-      ReturnType<typeof import('@/lib/thursday-distribution-reminder').runThursdayDistributionReminder>
-    > | null = null
-    try {
-      const { runThursdayDistributionReminder } = await import(
-        '@/lib/thursday-distribution-reminder'
-      )
-      thursdayDistribution = await runThursdayDistributionReminder()
-    } catch (err) {
-      console.error('[cron/membership-reminders] thursday distribution:', err)
-    }
-
     const db = getAdminDb()
     const now = new Date()
     const windowEnd = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000)
@@ -146,7 +132,6 @@ export async function GET(request: NextRequest) {
       sent,
       skipped,
       greetings,
-      thursdayDistribution,
     })
   } catch (error) {
     console.error('[cron/membership-reminders]', error)
