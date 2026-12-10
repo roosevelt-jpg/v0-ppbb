@@ -244,29 +244,50 @@ export default function DashboardPage() {
             <h2 className="text-xl font-bold text-neutral-900 dark:text-foreground">Notifications</h2>
           </div>
           <div className="space-y-2">
-            {notifications.map((n) => (
-              <div
-                key={n.id}
-                className="flex items-start justify-between gap-3 border border-neutral-200 dark:border-border rounded-xl p-4 bg-white dark:bg-card"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold text-neutral-900 dark:text-foreground text-sm">
-                    {n.title ?? 'Notification'}
-                  </p>
-                  <p className="text-sm text-neutral-500 dark:text-muted-foreground mt-1 break-words">
-                    {n.message ?? n.body ?? ''}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => dismissNotification(n.id)}
-                  className="shrink-0 !bg-white dark:!bg-neutral-800 !text-neutral-500 border border-neutral-200 dark:border-border p-1.5 rounded-lg"
-                  aria-label="Dismiss"
+            {notifications.map((n) => {
+              const href =
+                typeof n.href === 'string' && n.href.startsWith('/') && !n.href.startsWith('//')
+                  ? n.href
+                  : ''
+              const isPaymentReminder = /ticket|payment|paid/i.test(
+                `${n.title || ''} ${n.message || ''} ${n.type || ''}`
+              )
+              const actionLabel = isPaymentReminder ? 'Pay now' : href ? 'Open' : ''
+              return (
+                <div
+                  key={n.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-neutral-200 dark:border-border rounded-xl p-4 bg-white dark:bg-card"
                 >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-neutral-900 dark:text-foreground text-sm">
+                      {n.title ?? 'Notification'}
+                    </p>
+                    <p className="text-sm text-neutral-500 dark:text-muted-foreground mt-1 break-words">
+                      {n.message ?? n.body ?? ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    {href && actionLabel ? (
+                      <Link
+                        href={href}
+                        className="pb-compact-btn inline-flex items-center justify-center h-7 min-h-0 px-3 rounded-md bg-black text-white text-xs font-semibold hover:bg-neutral-800"
+                      >
+                        {actionLabel}
+                      </Link>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => dismissNotification(n.id)}
+                      className="pb-ghost-btn inline-flex items-center justify-center h-7 min-h-0 min-w-7 px-2 rounded-md border border-neutral-300 text-neutral-700 text-xs font-semibold hover:bg-neutral-100"
+                      aria-label="Dismiss"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden />
+                      <span className="sr-only">Dismiss</span>
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
           </div>
         </section>
       ) : null}

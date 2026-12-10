@@ -182,6 +182,8 @@ export type MemberNotification = {
   title?: string
   message?: string
   body?: string
+  href?: string
+  type?: string
   read?: boolean
   dismissed?: boolean
   createdAt?: unknown

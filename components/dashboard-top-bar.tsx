@@ -19,11 +19,11 @@ function useLiveDateTime() {
   React.useEffect(() => {
     const update = () => {
       const now = new Date()
+      // Compact format so it never collides with the welcome line
       setDateTime(
         new Intl.DateTimeFormat('en-US', {
-          weekday: 'long',
-          year: 'numeric',
-          month: 'long',
+          weekday: 'short',
+          month: 'short',
           day: 'numeric',
           hour: '2-digit',
           minute: '2-digit',
@@ -39,7 +39,8 @@ function useLiveDateTime() {
 }
 
 /**
- * Unified dashboard header: title (left) · date/time (center) · welcome + actions (right).
+ * Unified dashboard header: title (left) · welcome/date + actions (right).
+ * Welcome and date stack so they never overlap the toolbar.
  */
 export function DashboardTopBar({
   title,
@@ -55,45 +56,34 @@ export function DashboardTopBar({
     <header
       className={`shrink-0 border-b border-neutral-200 bg-white px-4 sm:px-6 py-3 ${className}`}
     >
-      <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 min-h-[40px]">
-        {/* Page title — far left */}
-        <h1 className="font-headline text-base sm:text-lg font-bold text-neutral-900 truncate sm:justify-self-start">
+      <div className="flex items-center justify-between gap-3 min-h-[40px] min-w-0">
+        <h1 className="font-headline text-base sm:text-lg font-bold text-neutral-900 truncate min-w-0">
           {title}
         </h1>
 
-        {/* Date/time — centered */}
-        <p className="hidden sm:block text-xs sm:text-sm text-neutral-500 text-center whitespace-nowrap px-2">
-          {dateTime || '…'}
-        </p>
-
-        {/* Welcome + toolbar — right */}
-        <div className="flex items-center gap-2 sm:gap-3 justify-end sm:justify-self-end col-span-1 sm:col-span-1">
-          {welcome ? (
-            <p
-              className="hidden md:block text-sm text-neutral-600 whitespace-nowrap truncate max-w-[200px]"
-              dir="ltr"
-            >
-              {welcome}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+          <div className="hidden sm:flex flex-col items-end justify-center min-w-0 max-w-[14rem] lg:max-w-[18rem]">
+            {welcome ? (
+              <p className="text-sm text-neutral-700 truncate w-full text-right" dir="ltr">
+                {welcome}
+              </p>
+            ) : null}
+            <p className="text-xs text-neutral-500 truncate w-full text-right tabular-nums">
+              {dateTime || '…'}
             </p>
-          ) : null}
+          </div>
           <DashboardHeaderActions onLogout={onLogout} logoutLabel={logoutLabel} />
           {trailing}
         </div>
       </div>
 
-      {/* Mobile: date + welcome below main row */}
-      <div className="sm:hidden mt-1 flex flex-col items-center gap-0.5">
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center truncate w-full">
-          {dateTime || '…'}
-        </p>
+      <div className="sm:hidden mt-1.5 flex flex-col gap-0.5 min-w-0">
         {welcome ? (
-          <p
-            className="md:hidden text-xs text-neutral-600 dark:text-neutral-300 text-center truncate w-full"
-            dir="ltr"
-          >
+          <p className="text-xs text-neutral-700 truncate" dir="ltr">
             {welcome}
           </p>
         ) : null}
+        <p className="text-xs text-neutral-500 truncate tabular-nums">{dateTime || '…'}</p>
       </div>
     </header>
   )
